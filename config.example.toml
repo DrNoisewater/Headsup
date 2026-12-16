@@ -11,7 +11,7 @@ poll_minutes = 5      # how often to check while someone is in their watch windo
 alert_minutes = 8     # alert when the drive is this many minutes slower than normal
 worse_minutes = 5     # send another alert if it gets this much worse after that
 clear_minutes = 3     # send "cleared up" when it drops back to within this of normal
-status_port = 8080    # status page at http://<server>:8080
+status_port = 8080    # inside the container; the server port is set in docker-compose.yml (8095)
 data_dir = "/data"
 
 [ntfy]

@@ -54,7 +54,7 @@ cd Headsup
 # put config.toml in this folder
 docker compose up -d --build
 ```
-In Portainer this shows up as the `headsup` container. If port 8080 is already in use on your server, change the left side of `"8080:8080"` in `docker-compose.yml`.
+In Portainer this shows up as the `headsup` container. The status page uses port **8095** on the server. If that's taken, change the left side of `"8095:8080"` in `docker-compose.yml`.
 
 ### 5. Check it works
 ```bash
@@ -64,7 +64,7 @@ docker exec headsup python -m headsup --check-now     # prints live times for ev
 If an address lands in the wrong place, add `lat = …` and `lon = …` to that place in
 `config.toml`. You can copy them by right-clicking the spot in Google Maps.
 
-Status page: `http://<server>:8080` (it also works over Tailscale).
+Status page: `http://<server>:8095` (it also works over Tailscale).
 
 ## Tuning (config.toml)
 
