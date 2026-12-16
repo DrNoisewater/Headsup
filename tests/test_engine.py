@@ -1,0 +1,186 @@
+"""Simulated mornings: no network, fake TomTom, fake phone."""
+
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from headsup.config import load
+from headsup.engine import Engine
+from headsup.store import Store
+from headsup.tomtom import Holdup, Route, TomTomError, parse_route
+
+TZ = ZoneInfo("America/New_York")
+
+CONFIG = """
+[tomtom]
+api_key = "test"
+[settings]
+data_dir = "{data}"
+[home]
+lat = 39.0
+lon = -84.1
+[places.mason]
+name = "Mason"
+lat = 39.3
+lon = -84.3
+[places.milford]
+name = "Milford"
+lat = 39.2
+lon = -84.2
+[[people]]
+name = "Me"
+places = ["mason"]
+ntfy_topic = "me"
+admin = true
+[[people]]
+name = "Wife"
+places = ["milford"]
+ntfy_topic = "wife"
+summary = "only_if_slow"
+"""
+
+
+class FakeTomTom:
+    def __init__(self):
+        self.minutes = {"mason": 40, "milford": 20}
+        self.typical = {"mason": 40, "milford": 20}
+        self.fail = False
+        self.calls = 0
+
+    def geocode(self, address):
+        raise AssertionError("should use lat/lon")
+
+    def routes(self, origin, dest):
+        self.calls += 1
+        if self.fail:
+            raise TomTomError("Couldn't reach TomTom: timeout")
+        key = "mason" if dest[0] == 39.3 else "milford"
+        m = self.minutes[key]
+        holdups = [Holdup("I-275", "a crash", (m - self.typical[key]) * 60)] if m - self.typical[key] >= 5 else []
+        return [Route(m * 60, self.typical[key] * 60, 30 * 60, 0, 50000, "I-275 & I-71", holdups),
+                Route((self.typical[key] + 25) * 60, (self.typical[key] + 3) * 60, 33 * 60, 0, 52000, "OH-32", [])]
+
+
+class FakeNotifier:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, person, title, message, priority="default", tags=None):
+        self.sent.append((person.name, title, message, priority))
+        return True
+
+
+class EngineTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        p = Path(self.tmp.name) / "config.toml"
+        p.write_text(CONFIG.format(data=self.tmp.name))
+        self.cfg = load(p)
+        self.tt = FakeTomTom()
+        self.n = FakeNotifier()
+        self.e = Engine(self.cfg, self.tt, self.n, Store(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_morning(self, day, start="07:00", end="09:30", changes=None):
+        """Tick once a minute; changes = {"HH:MM": {"mason": minutes}}"""
+        t = datetime.fromisoformat(f"{day}T{start}").replace(tzinfo=TZ)
+        stop = datetime.fromisoformat(f"{day}T{end}").replace(tzinfo=TZ)
+        while t < stop:
+            for k, v in (changes or {}).get(t.strftime("%H:%M"), {}).items():
+                self.tt.minutes[k] = v
+            self.e.tick(t)
+            t += timedelta(minutes=1)
+
+    def titles(self, who=None):
+        return [s[1] for s in self.n.sent if who is None or s[0] == who]
+
+    def test_quiet_normal_morning(self):
+        self.run_morning("2026-12-17")
+        self.assertEqual(self.titles("Me"), ["Morning drive check: all clear"])
+        self.assertEqual(self.titles("Wife"), [])  # only_if_slow
+        # 2 places, every 5 min for 2.5h = 2 * 30 checks, well under TomTom's free 2,500/day
+        self.assertEqual(self.tt.calls, 60)
+
+    def test_crash_alert_worse_and_clear(self):
+        self.run_morning("2026-12-17", changes={
+            "07:50": {"mason": 52},   # +12 -> alert
+            "08:10": {"mason": 60},   # +20 -> worse
+            "08:40": {"mason": 41},   # back to normal -> cleared
+        })
+        t = self.titles("Me")
+        self.assertEqual(t[0], "Morning drive check: all clear")
+        self.assertIn("⚠️ Mason: +12 min", t)
+        self.assertIn("🔺 Mason: getting worse, +20 min", t)
+        self.assertIn("✅ Mason: cleared up", t)
+        self.assertEqual(len(t), 4)
+        alert = next(s for s in self.n.sent if s[1] == "⚠️ Mason: +12 min")
+        self.assertIn("a crash on I-275", alert[2])
+        self.assertIn("Other option: via OH-32, 65 min", alert[2])
+        self.assertEqual(alert[3], "high")
+
+    def test_slow_at_summary_time_no_double_alert(self):
+        self.run_morning("2026-12-17", changes={"07:30": {"milford": 35}})  # +15 right at summary time
+        self.assertEqual(self.titles("Wife"), ["⚠️ Traffic this morning"])
+        self.assertIn("leave about 15 min early", self.n.sent[-1][2] if self.n.sent[-1][0] == "Wife"
+                      else next(s[2] for s in self.n.sent if s[0] == "Wife"))
+
+    def test_small_wobble_no_alert(self):
+        self.run_morning("2026-12-17", changes={"08:00": {"mason": 46}, "08:20": {"mason": 40}})
+        self.assertEqual(self.titles("Me"), ["Morning drive check: all clear"])
+
+    def test_outside_window_no_calls(self):
+        self.run_morning("2026-12-17", start="10:00", end="23:59")
+        self.assertEqual(self.tt.calls, 0)
+        self.assertEqual(self.n.sent, [])
+
+    def test_outage_tells_admin_once(self):
+        self.tt.fail = True
+        self.run_morning("2026-12-17")
+        down = [s for s in self.n.sent if s[1] == "Headsup can't get traffic data"]
+        self.assertEqual(len(down), 1)
+        self.assertEqual(down[0][0], "Me")
+
+    def test_learns_your_normal(self):
+        # TomTom thinks Mason is normally 40, but it's really 50 every day for us
+        self.tt.typical["mason"] = 40
+        self.tt.minutes["mason"] = 50
+        for d in range(17, 24):
+            self.run_morning(f"2026-12-{d}")
+        self.n.sent.clear()
+        self.run_morning("2026-12-24")
+        self.assertEqual(self.titles("Me"), ["Morning drive check: all clear"])
+        self.assertEqual(self.e.state.latest["mason"].normal_source, "yours")
+
+
+class ParseTest(unittest.TestCase):
+    def test_parse_tomtom_route(self):
+        raw = {
+            "summary": {"lengthInMeters": 50000, "travelTimeInSeconds": 3000,
+                        "trafficDelayInSeconds": 600, "historicTrafficTravelTimeInSeconds": 2500,
+                        "noTrafficTravelTimeInSeconds": 2200},
+            "guidance": {"instructions": [
+                {"routeOffsetInMeters": 0, "pointIndex": 0, "street": "Redleaf Dr"},
+                {"routeOffsetInMeters": 1000, "pointIndex": 10, "roadNumbers": ["OH-32"]},
+                {"routeOffsetInMeters": 12000, "pointIndex": 100, "roadNumbers": ["I-275"]},
+                {"routeOffsetInMeters": 40000, "pointIndex": 300, "roadNumbers": ["I-71"]},
+                {"routeOffsetInMeters": 49000, "pointIndex": 390, "street": "Reading Rd"},
+            ]},
+            "sections": [
+                {"sectionType": "TRAFFIC", "startPointIndex": 150, "endPointIndex": 180,
+                 "simpleCategory": "JAM", "delayInSeconds": 540, "tec": {"causes": [{"mainCauseCode": 2}]}},
+                {"sectionType": "TRAFFIC", "startPointIndex": 310, "delayInSeconds": 30, "simpleCategory": "JAM"},
+            ],
+        }
+        r = parse_route(raw)
+        self.assertEqual(r.via, "I-275 & OH-32")
+        self.assertEqual(r.typical_s, 2500)
+        self.assertEqual(len(r.holdups), 1)
+        self.assertEqual((r.holdups[0].road, r.holdups[0].what), ("I-275", "a crash"))
+
+
+if __name__ == "__main__":
+    unittest.main()

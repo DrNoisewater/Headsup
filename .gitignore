@@ -1,0 +1,6 @@
+# Real settings hold home/work addresses and keys - never commit
+config.toml
+data/
+__pycache__/
+*.pyc
+.venv/

@@ -1,0 +1,15 @@
+services:
+  headsup:
+    build: .
+    container_name: headsup
+    restart: unless-stopped
+    environment:
+      - TZ=America/New_York
+    volumes:
+      - ./config.toml:/config/config.toml:ro   # your settings (never committed)
+      - headsup-data:/data                     # learned drive times
+    ports:
+      - "8080:8080"                            # status page
+
+volumes:
+  headsup-data:

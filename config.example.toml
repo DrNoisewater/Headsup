@@ -1,0 +1,65 @@
+# Headsup settings. Copy this to config.toml and fill it in.
+# config.toml is in .gitignore so your addresses and keys never get committed.
+
+[tomtom]
+# Free key, no credit card: https://developer.tomtom.com  (2,500 requests/day free)
+api_key = "PASTE_YOUR_TOMTOM_KEY"
+
+[settings]
+timezone = "America/New_York"
+poll_minutes = 5      # how often to check while someone is in their watch window
+alert_minutes = 8     # alert when the drive is this many minutes slower than normal
+worse_minutes = 5     # send another alert if it gets this much worse after that
+clear_minutes = 3     # send "cleared up" when it drops back to within this of normal
+status_port = 8080    # status page at http://<server>:8080
+data_dir = "/data"
+
+[ntfy]
+server = "https://ntfy.sh"   # or your own ntfy server, e.g. "http://192.168.1.50:8090"
+# token = ""                 # only if your ntfy server needs a login
+
+[email]                      # optional backup to ntfy
+enabled = false
+smtp_host = "smtp.gmail.com"
+smtp_port = 587
+username = "you.alerts@gmail.com"
+password = "gmail app password"   # Google Account > Security > App passwords
+from = "Headsup <you.alerts@gmail.com>"
+
+[home]
+address = "123 Main St, Yourtown, OH"
+
+# Every place you might drive to. If an address lands in the wrong spot,
+# add lat = ... and lon = ... (right-click the spot in Google Maps to copy them).
+[places.work]
+name = "Work"
+address = "456 Office Rd, Yourtown, OH"
+
+[places.store2]
+name = "Other store"
+address = "789 Route 1, Othertown, OH"
+
+# One block per person. "places" must match the names above.
+[[people]]
+name = "Me"
+places = ["work", "store2"]
+days = "all"                 # or ["mon", "tue", "wed", "thu", "fri"]
+watch_from = "07:00"         # start checking
+watch_until = "09:30"        # stop checking
+summary_at = "07:30"         # morning summary of every place
+summary = "always"           # always | only_if_slow | off
+ntfy_topic = "headsup-CHANGE-ME-to-something-random"       # subscribe to this in the ntfy app (keep it secret)
+email = ""                   # optional, needs [email] enabled
+admin = true # gets "Headsup is broken" messages
+
+[[people]]
+name = "Partner"
+places = ["work"]
+days = "all"                 # or ["mon", "tue", "wed", "thu", "fri"]
+watch_from = "07:00"         # start checking
+watch_until = "09:30"        # stop checking
+summary_at = "07:30"         # morning summary of every place
+summary = "always"           # always | only_if_slow | off
+ntfy_topic = "headsup-ANOTHER-random-name"       # subscribe to this in the ntfy app (keep it secret)
+email = ""                   # optional, needs [email] enabled
+admin = false # gets "Headsup is broken" messages
