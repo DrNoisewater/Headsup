@@ -31,6 +31,7 @@ address = "123 Main St, Yourtown, OH"
 
 # Every place you might drive to. If an address lands in the wrong spot,
 # add lat = ... and lon = ... (right-click the spot in Google Maps to copy them).
+# Add days = ["sun"] to a place you only drive to on certain days.
 [places.work]
 name = "Work"
 address = "456 Office Rd, Yourtown, OH"

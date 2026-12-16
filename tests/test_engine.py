@@ -25,8 +25,13 @@ lon = -84.1
 name = "Mason"
 lat = 39.3
 lon = -84.3
+[places.beechmont]
+name = "Beechmont"
+lat = 39.1
+lon = -84.3
 [places.milford]
 name = "Milford"
+days = ["sun"]
 lat = 39.2
 lon = -84.2
 [[people]]
@@ -36,7 +41,7 @@ ntfy_topic = "me"
 admin = true
 [[people]]
 name = "Wife"
-places = ["milford"]
+places = ["beechmont", "milford"]
 ntfy_topic = "wife"
 summary = "only_if_slow"
 """
@@ -44,8 +49,9 @@ summary = "only_if_slow"
 
 class FakeTomTom:
     def __init__(self):
-        self.minutes = {"mason": 40, "milford": 20}
-        self.typical = {"mason": 40, "milford": 20}
+        self.minutes = {"mason": 40, "milford": 20, "beechmont": 30}
+        self.typical = {"mason": 40, "milford": 20, "beechmont": 30}
+        self.asked = []
         self.fail = False
         self.calls = 0
 
@@ -56,7 +62,8 @@ class FakeTomTom:
         self.calls += 1
         if self.fail:
             raise TomTomError("Couldn't reach TomTom: timeout")
-        key = "mason" if dest[0] == 39.3 else "milford"
+        key = {39.3: "mason", 39.2: "milford", 39.1: "beechmont"}[dest[0]]
+        self.asked.append(key)
         m = self.minutes[key]
         holdups = [Holdup("I-275", "a crash", (m - self.typical[key]) * 60)] if m - self.typical[key] >= 5 else []
         return [Route(m * 60, self.typical[key] * 60, 30 * 60, 0, 50000, "I-275 & I-71", holdups),
@@ -102,8 +109,17 @@ class EngineTest(unittest.TestCase):
         self.run_morning("2026-12-17")
         self.assertEqual(self.titles("Me"), ["Morning drive check: all clear"])
         self.assertEqual(self.titles("Wife"), [])  # only_if_slow
-        # 2 places, every 5 min for 2.5h = 2 * 30 checks, well under TomTom's free 2,500/day
+        # Thursday: Mason + Beechmont (Milford is Sundays only), every 5 min for 2.5h = 2 * 30 checks
         self.assertEqual(self.tt.calls, 60)
+        self.assertNotIn("milford", self.tt.asked)
+
+    def test_milford_only_on_sunday(self):
+        self.tt.minutes["milford"] = 40  # +20, would alert if checked
+        self.run_morning("2026-12-19")   # Saturday
+        self.assertNotIn("milford", self.tt.asked)
+        self.run_morning("2026-12-20")   # Sunday
+        self.assertIn("milford", self.tt.asked)
+        self.assertIn("⚠️ Traffic this morning", self.titles("Wife"))
 
     def test_crash_alert_worse_and_clear(self):
         self.run_morning("2026-12-17", changes={
@@ -123,7 +139,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(alert[3], "high")
 
     def test_slow_at_summary_time_no_double_alert(self):
-        self.run_morning("2026-12-17", changes={"07:30": {"milford": 35}})  # +15 right at summary time
+        self.run_morning("2026-12-17", changes={"07:30": {"beechmont": 45}})  # +15 right at summary time
         self.assertEqual(self.titles("Wife"), ["⚠️ Traffic this morning"])
         self.assertIn("leave about 15 min early", self.n.sent[-1][2] if self.n.sent[-1][0] == "Wife"
                       else next(s[2] for s in self.n.sent if s[0] == "Wife"))

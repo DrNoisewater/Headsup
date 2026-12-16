@@ -21,6 +21,7 @@ class Place:
     address: str
     lat: float | None = None
     lon: float | None = None
+    days: set[int] = field(default_factory=lambda: set(range(7)))  # days this place is ever driven to
 
 
 @dataclass
@@ -104,6 +105,7 @@ def _place(key: str, raw: dict) -> Place:
         address=raw.get("address", ""),
         lat=raw.get("lat"),
         lon=raw.get("lon"),
+        days=_days(raw.get("days")),
     )
 
 

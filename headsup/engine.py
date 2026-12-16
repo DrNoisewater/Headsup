@@ -81,6 +81,9 @@ class Engine:
         return problems
 
     # -------------------------------------------------------------- checking
+    def places_today(self, person: Person, now: datetime) -> list[str]:
+        return [k for k in person.places if now.weekday() in self.cfg.places[k].days]
+
     def is_active(self, person: Person, now: datetime) -> bool:
         return now.weekday() in person.days and person.watch_from <= now.time() < person.watch_until
 
@@ -146,14 +149,14 @@ class Engine:
     def tick(self, now: datetime):
         today = now.date().isoformat()
         problems = self.resolve()
-        active = [p for p in self.cfg.people if self.is_active(p, now)]
+        active = [p for p in self.cfg.people if self.is_active(p, now) and self.places_today(p, now)]
         if problems and active:
             self._admin_once(today, "geocode", "Headsup can't find an address",
                              "\n".join(problems) + "\nFix it in config.toml (or add lat/lon) and restart.")
 
         # Check every place someone active is watching.
         checks: dict[str, Check] = {}
-        for key in sorted({k for p in active for k in p.places}):
+        for key in sorted({k for p in active for k in self.places_today(p, now)}):
             c = self._fresh(key, now)
             if c:
                 checks[key] = c
@@ -164,7 +167,7 @@ class Engine:
                              "\nYou won't get traffic alerts until this is fixed.")
 
         for person in active:
-            mine = [checks[k] for k in person.places if k in checks]
+            mine = [checks[k] for k in self.places_today(person, now) if k in checks]
             if not mine:
                 continue
             self._maybe_summary(person, mine, now, today)
