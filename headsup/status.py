@@ -322,6 +322,9 @@ def make_handler(app: App):
                     return self._json(200, app.status()["places"])
                 if path == "/api/status":
                     return self._json(200, app.status())
+                if path == "/api/history":  # same drive times the public status shows, over time
+                    q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2]).items()}
+                    return self._json(200, app.history(q.get("route", ""), int(q.get("days", "21") or 21)))
                 if path == "/api/auth":
                     return self._json(200, {"setup_needed": app.auth.setup_needed, "logged_in": self._logged_in()})
                 if path.startswith("/api/"):
