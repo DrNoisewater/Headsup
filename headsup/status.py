@@ -192,6 +192,30 @@ class App:
             {"ok": False, "error": "Couldn't send. Check the server, port, username and password."}
 
 
+def send_message(app: "App", body: dict) -> dict:
+    """The admin's own message to some or all people, using the saved settings."""
+    if not app.engine:
+        return {"ok": False, "error": "Finish setting up and save first, so Headsup knows who to send to."}
+    title = str(body.get("title") or "").strip()[:120]
+    message = str(body.get("message") or "").strip()[:2000]
+    priority = body.get("priority") if body.get("priority") in ("low", "default", "high", "urgent") else "default"
+    if not message:
+        return {"ok": False, "error": "Write a message first"}
+    names = body.get("to")
+    people = [p for p in app.engine.cfg.people if not isinstance(names, list) or p.name in names]
+    if not people:
+        return {"ok": False, "error": "Pick at least one person"}
+    tags = {"urgent": ["rotating_light"], "high": ["warning"]}.get(priority, ["speech_balloon"])
+    results = {p.name: app.engine.notifier.send(p, title or "Message from Headsup", message, priority, tags)
+               for p in people}
+    log.info("Admin message sent to %s", ", ".join(f"{n} ({'ok' if ok else 'failed'})" for n, ok in results.items()))
+    failed = [n for n, ok in results.items() if not ok]
+    if failed:
+        return {"ok": False, "results": results, "error": "Couldn't reach " + ", ".join(failed) +
+                ". Check their ntfy topic or email (Send test on the People tab)."}
+    return {"ok": True, "results": results, "message": "Sent to " + ", ".join(results) + "."}
+
+
 class Conflict(Exception):
     pass
 
@@ -306,6 +330,8 @@ def make_handler(app: App):
                     return self._json(200, {"ok": True}, self._session_cookie(token))
                 if path == "/api/config":
                     return self._json(200, app.save(body.get("config"), body.get("revision")))
+                if path == "/api/message":
+                    return self._json(200, send_message(app, body))
                 if path == "/api/backups/restore":
                     return self._json(200, app.restore(str(body.get("name") or "")))
                 tests = {"/api/test/tomtom": app.test_tomtom, "/api/test/address": app.test_address,

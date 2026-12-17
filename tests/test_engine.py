@@ -289,3 +289,17 @@ def load_text(text, folder):
     p = Path(folder) / "roundtrip.toml"
     p.write_text(text)
     return load(p)
+
+
+class MessageTest(TripTest):
+    """The admin's own message from the settings page."""
+
+    def test_send_to_chosen_people(self):
+        from types import SimpleNamespace
+        from headsup.status import send_message
+        app = SimpleNamespace(engine=self.e)
+        r = send_message(app, {"to": ["Me"], "title": "Hi", "message": "Snow tomorrow", "priority": "high"})
+        self.assertTrue(r["ok"])
+        self.assertEqual(self.n.sent, [("Me", "Hi", "Snow tomorrow", "high")])
+        self.assertFalse(send_message(app, {"to": ["Me"], "message": "  "})["ok"])
+        self.assertFalse(send_message(app, {"to": ["Nobody"], "message": "x"})["ok"])
