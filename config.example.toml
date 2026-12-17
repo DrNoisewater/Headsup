@@ -13,6 +13,9 @@ worse_minutes = 5     # send another alert if it gets this much worse after that
 clear_minutes = 3     # send "cleared up" when it drops back to within this of normal
 status_port = 8080    # inside the container; the server port is set in docker-compose.yml (8095)
 data_dir = "/data"
+holidays = "US"       # skip weekly trips on public holidays: US, UK, CA, or "" for none
+days_off = []        # extra household days off, e.g. ["2026-12-26"]
+weather = true        # add a weather line ("Snow likely 7-9am") to summaries (uses open-meteo.com)
 
 [ntfy]
 server = "https://ntfy.sh"   # or your own ntfy server, e.g. "http://192.168.1.50:8090"
@@ -39,13 +42,17 @@ address = "456 Office Rd, Yourtown, OH"
 name = "Other store"
 address = "789 Route 1, Othertown, OH"
 
-# One block per person. Each trip is a place (matching a name above), the days you
-# drive there, and when to watch the traffic. Easiest to edit on the settings page.
+# One block per person. Each trip is a place (matching a name above), the days you drive
+# there, and the time you need to ARRIVE BY: Headsup learns your usual drive and watches the
+# hour before you'd normally leave (lead = minutes). Or use mode = "window" with from/until.
+# direction = "home" watches the drive back; date = "2026-12-22" makes a one-off trip.
+# paused_until = "2026-12-24" pauses a person's alerts. Easiest to edit on the settings page.
 [[people]]
 name = "Me"
 trips = [
-  { place = "work", days = ["mon", "tue", "wed", "thu", "fri"], from = "07:00", until = "09:30" },
-  { place = "store2", days = ["sun"], from = "09:00", until = "11:00" },
+  { place = "work", days = ["mon", "tue", "wed", "thu", "fri"], mode = "arrive", arrive_by = "08:00", lead = 60 },
+  { place = "work", direction = "home", days = ["mon", "tue", "wed", "thu", "fri"], mode = "arrive", arrive_by = "17:45", lead = 45 },
+  { place = "store2", days = ["sun"], mode = "arrive", arrive_by = "10:00", lead = 60 },
 ]
 summary_at = "07:30"         # morning summary of the places being watched
 summary = "always"           # always | only_if_slow | off
@@ -56,7 +63,7 @@ admin = true                 # gets "Headsup is broken" messages
 [[people]]
 name = "Partner"
 trips = [
-  { place = "work", days = ["mon", "tue", "wed", "thu", "fri"], from = "07:00", until = "09:30" },
+  { place = "work", days = ["mon", "tue", "wed", "thu", "fri"], mode = "arrive", arrive_by = "08:30", lead = 60 },
 ]
 summary_at = "07:30"
 summary = "always"

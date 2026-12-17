@@ -11,7 +11,7 @@ import json
 import os
 import re
 import tomllib
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from .config import DAY_NAMES, ConfigError, parse, raw_trips
@@ -34,7 +34,10 @@ def _place_ui(key: str, p: dict) -> dict:
 
 
 def _trip_ui(t: dict) -> dict:
-    return {"place": str(t.get("place", "")), "days": _days_list(t.get("days")),
+    mode = t.get("mode") or ("arrive" if t.get("arrive_by") else "window")
+    return {"place": str(t.get("place", "")), "direction": t.get("direction", "to"),
+            "date": str(t["date"]) if t.get("date") else None, "days": _days_list(t.get("days")),
+            "mode": mode, "arrive_by": t.get("arrive_by"), "lead": t.get("lead", 60),
             "from": str(t.get("from", "07:00")), "until": str(t.get("until", "09:30"))}
 
 
@@ -52,6 +55,8 @@ def to_ui(raw: dict) -> tuple[dict, dict]:
             "timezone": s.get("timezone", "America/New_York"),
             "poll_minutes": s.get("poll_minutes", 5), "alert_minutes": s.get("alert_minutes", 8),
             "worse_minutes": s.get("worse_minutes", 5), "clear_minutes": s.get("clear_minutes", 3),
+            "holidays": s.get("holidays", ""), "days_off": [str(d) for d in s.get("days_off", [])],
+            "weather": bool(s.get("weather", True)),
         },
         "ntfy": {"server": n.get("server", "https://ntfy.sh"), "token": None if n.get("token") else ""},
         "email": {
@@ -66,6 +71,7 @@ def to_ui(raw: dict) -> tuple[dict, dict]:
             "trips": [_trip_ui(t) for t in raw_trips(p, raw.get("places", {})) if isinstance(t, dict)],
             "summary_at": p.get("summary_at", "07:30"), "summary": p.get("summary", "always"),
             "ntfy_topic": p.get("ntfy_topic", ""), "email": p.get("email", ""), "admin": bool(p.get("admin", False)),
+            "paused_until": str(p["paused_until"]) if p.get("paused_until") else None,
         } for p in raw.get("people", [])],
     }
     return ui, secrets
@@ -116,8 +122,19 @@ def _place_out(p: dict, what: str) -> dict:
     return out
 
 
-def from_ui(ui: dict, old: dict) -> dict:
-    """Merge what the page sent onto the current file. Unknown keys in the file are kept."""
+def _date_out(v, what: str) -> str | None:
+    if v in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(str(v)).isoformat()
+    except ValueError:
+        raise ConfigError(f"{what} isn't a valid date") from None
+
+
+def from_ui(ui: dict, old: dict, today: date | None = None) -> dict:
+    """Merge what the page sent onto the current file. Unknown keys in the file are kept.
+    Past one-off trips, past days off and finished pauses are dropped."""
+    today = today or date.today()
     if not isinstance(ui, dict):
         raise ConfigError("Settings were not sent in the expected form")
     raw = json.loads(json.dumps(old))  # deep copy
@@ -144,6 +161,10 @@ def from_ui(ui: dict, old: dict) -> dict:
         if v is None:
             raise ConfigError(f"{k} needs a number")
         raw["settings"][k] = v
+    raw["settings"]["holidays"] = s.get("holidays") if s.get("holidays") in ("US", "UK", "CA") else ""
+    raw["settings"]["days_off"] = sorted({d for d in (_date_out(x, "A day off") for x in (s.get("days_off") or []))
+                                          if d and d >= today.isoformat()})
+    raw["settings"]["weather"] = bool(s.get("weather", True))
 
     n = sec("ntfy")
     raw["ntfy"]["server"] = (_str(n.get("server"), "ntfy server", 200) or "https://ntfy.sh").rstrip("/")
@@ -180,12 +201,27 @@ def from_ui(ui: dict, old: dict) -> dict:
         for t in p.get("trips") or []:
             if not isinstance(t, dict):
                 raise ConfigError(f"{name}: a trip wasn't sent in the expected form")
-            if not isinstance(t.get("days"), list) or not t["days"]:
-                raise ConfigError(f"{name}: every trip needs at least one day")
-            trips.append({"place": _str(t.get("place"), f"{name} trip place", 60),
-                          "days": _days_out(t.get("days"), name),
-                          "from": _str(t.get("from"), f"{name} trip from", 5),
-                          "until": _str(t.get("until"), f"{name} trip until", 5)})
+            if not t.get("date") and (not isinstance(t.get("days"), list) or not t["days"]):
+                raise ConfigError(f"{name}: every weekly trip needs at least one day")
+            mode = "arrive" if t.get("mode") == "arrive" else "window"
+            trip = {"place": _str(t.get("place"), f"{name} trip place", 60)}
+            if t.get("direction") == "home":
+                trip["direction"] = "home"
+            when = _date_out(t.get("date"), f"{name}'s one-off trip")
+            if when:
+                if when < today.isoformat():
+                    continue  # a one-off trip that's over
+                trip["date"] = when
+            else:
+                trip["days"] = _days_out(t.get("days"), name)
+            trip["mode"] = mode
+            if mode == "arrive":
+                trip["arrive_by"] = _str(t.get("arrive_by"), f"{name} arrive by", 5)
+                trip["lead"] = _num(t.get("lead"), f"{name} start watching") or 60
+            else:
+                trip["from"] = _str(t.get("from"), f"{name} trip from", 5)
+                trip["until"] = _str(t.get("until"), f"{name} trip until", 5)
+            trips.append(trip)
         if not trips:
             raise ConfigError(f"{name}: add at least one trip (a place, days and times)")
         summary = p.get("summary", "always")
@@ -195,6 +231,9 @@ def from_ui(ui: dict, old: dict) -> dict:
             "summary": summary, "ntfy_topic": _str(p.get("ntfy_topic"), f"{name} ntfy topic", 100),
             "email": _str(p.get("email"), f"{name} email", 200), "admin": bool(p.get("admin")),
         })
+        paused = _date_out(p.get("paused_until"), f"{name} paused until")
+        if paused and paused >= today.isoformat():
+            people[-1]["paused_until"] = paused
     raw["people"] = people
     parse(raw)  # raises ConfigError with a plain message if anything is off
     return raw

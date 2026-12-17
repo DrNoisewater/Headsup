@@ -73,7 +73,11 @@ Status page: `http://<server>:8095` (it also works over Tailscale).
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `trips` | | per person: each place, the days you drive there, and when to watch (`from` / `until`) |
+| `trips` | | per person: each place, the days you drive there, and the time you need to **arrive by**. Headsup learns your usual drive and watches the hour before you'd normally leave, then tells you when to leave. Trips can also be a fixed watch window, the drive home, or a one-off date. |
+| `paused_until` | | per person: no alerts until after this date (vacation, sick day) |
+| `holidays` | US | skip weekly trips on public holidays (`US`, `UK`, `CA` or `""`) |
+| `days_off` | | extra household days off |
+| `weather` | true | adds a weather line ("Snow likely 7–9am") from open-meteo.com |
 | `summary_at` | 07:30 | morning summary time |
 | `summary` | always | `always`, `only_if_slow`, or `off` |
 | `alert_minutes` | 8 | how much slower than normal counts as slow |
@@ -82,6 +86,12 @@ Status page: `http://<server>:8095` (it also works over Tailscale).
 
 Changes made on the settings page apply straight away. If you edit `config.toml` by hand, restart the container: `docker restart headsup`.
 The last 30 versions are kept and can be restored from Settings > Advanced.
+
+## The settings page
+- **Status**: when to leave for each trip, today's drive times, weather, and a history chart per route (click a card).
+- **People**: each person's trips on a week view, pause alerts, notification settings.
+- **Places**, **Alerts** (thresholds, holidays, days off, weather), **Notifications**.
+- **Message**: send your own notification, and see everything Headsup has sent.
 
 ## How "normal" works
 For the first week Headsup compares against TomTom's typical traffic for that time of day.

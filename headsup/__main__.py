@@ -22,6 +22,7 @@ from .notify import Notifier
 from .status import App, serve
 from .store import Store
 from .tomtom import TomTom
+from .weather import Weather
 
 log = logging.getLogger("headsup")
 
@@ -36,7 +37,8 @@ def main(argv=None) -> int:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
     def build(cfg):
-        return Engine(cfg, TomTom(cfg.tomtom_key), Notifier(cfg), Store(cfg.settings.data_dir))
+        store = Store(cfg.settings.data_dir)
+        return Engine(cfg, TomTom(cfg.tomtom_key), Notifier(cfg, on_sent=store.log_sent), store, Weather())
 
     try:
         cfg = load(args.config)
@@ -58,7 +60,7 @@ def main(argv=None) -> int:
     notifier = engine.notifier
 
     if args.test_notify:
-        ok = all(notifier.send(p, "Headsup test 👋", f"Alerts for {p.name} are working.", "default", ["car"])
+        ok = all(notifier.send(p, "Headsup test 👋", f"Alerts for {p.name} are working.", "default", ["car"], kind="test")
                  for p in cfg.people)
         print("Sent." if ok else "At least one send failed; see the log above.")
         return 0 if ok else 1
