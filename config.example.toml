@@ -31,7 +31,6 @@ address = "123 Main St, Yourtown, OH"
 
 # Every place you might drive to. If an address lands in the wrong spot,
 # add lat = ... and lon = ... (right-click the spot in Google Maps to copy them).
-# Add days = ["sun"] to a place you only drive to on certain days.
 [places.work]
 name = "Work"
 address = "456 Office Rd, Yourtown, OH"
@@ -40,27 +39,27 @@ address = "456 Office Rd, Yourtown, OH"
 name = "Other store"
 address = "789 Route 1, Othertown, OH"
 
-# One block per person. "places" must match the names above.
+# One block per person. Each trip is a place (matching a name above), the days you
+# drive there, and when to watch the traffic. Easiest to edit on the settings page.
 [[people]]
 name = "Me"
-places = ["work", "store2"]
-days = "all"                 # or ["mon", "tue", "wed", "thu", "fri"]
-watch_from = "07:00"         # start checking
-watch_until = "09:30"        # stop checking
-summary_at = "07:30"         # morning summary of every place
+trips = [
+  { place = "work", days = ["mon", "tue", "wed", "thu", "fri"], from = "07:00", until = "09:30" },
+  { place = "store2", days = ["sun"], from = "09:00", until = "11:00" },
+]
+summary_at = "07:30"         # morning summary of the places being watched
 summary = "always"           # always | only_if_slow | off
 ntfy_topic = "headsup-CHANGE-ME-to-something-random"       # subscribe to this in the ntfy app (keep it secret)
 email = ""                   # optional, needs [email] enabled
-admin = true # gets "Headsup is broken" messages
+admin = true                 # gets "Headsup is broken" messages
 
 [[people]]
 name = "Partner"
-places = ["work"]
-days = "all"                 # or ["mon", "tue", "wed", "thu", "fri"]
-watch_from = "07:00"         # start checking
-watch_until = "09:30"        # stop checking
-summary_at = "07:30"         # morning summary of every place
-summary = "always"           # always | only_if_slow | off
-ntfy_topic = "headsup-ANOTHER-random-name"       # subscribe to this in the ntfy app (keep it secret)
-email = ""                   # optional, needs [email] enabled
-admin = false # gets "Headsup is broken" messages
+trips = [
+  { place = "work", days = ["mon", "tue", "wed", "thu", "fri"], from = "07:00", until = "09:30" },
+]
+summary_at = "07:30"
+summary = "always"
+ntfy_topic = "headsup-ANOTHER-random-name"
+email = ""
+admin = false

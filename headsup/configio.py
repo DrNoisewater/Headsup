@@ -14,7 +14,7 @@ import tomllib
 from datetime import datetime
 from pathlib import Path
 
-from .config import DAY_NAMES, ConfigError, parse
+from .config import DAY_NAMES, ConfigError, parse, raw_trips
 
 SECRETS = {("tomtom", "api_key"): "tomtom_key", ("ntfy", "token"): "ntfy_token", ("email", "password"): "email_password"}
 SETTINGS_EDITABLE = ("timezone", "poll_minutes", "alert_minutes", "worse_minutes", "clear_minutes")
@@ -30,7 +30,12 @@ def _days_list(v) -> list[str]:
 
 def _place_ui(key: str, p: dict) -> dict:
     return {"key": key, "name": p.get("name", key), "address": p.get("address", ""),
-            "lat": p.get("lat"), "lon": p.get("lon"), "days": _days_list(p.get("days"))}
+            "lat": p.get("lat"), "lon": p.get("lon")}
+
+
+def _trip_ui(t: dict) -> dict:
+    return {"place": str(t.get("place", "")), "days": _days_list(t.get("days")),
+            "from": str(t.get("from", "07:00")), "until": str(t.get("until", "09:30"))}
 
 
 def to_ui(raw: dict) -> tuple[dict, dict]:
@@ -57,8 +62,8 @@ def to_ui(raw: dict) -> tuple[dict, dict]:
         "home": {"address": h.get("address", ""), "lat": h.get("lat"), "lon": h.get("lon")},
         "places": [_place_ui(k, v) for k, v in raw.get("places", {}).items()],
         "people": [{
-            "name": p.get("name", ""), "places": list(p.get("places", [])), "days": _days_list(p.get("days")),
-            "watch_from": p.get("watch_from", "07:00"), "watch_until": p.get("watch_until", "09:30"),
+            "name": p.get("name", ""),
+            "trips": [_trip_ui(t) for t in raw_trips(p, raw.get("places", {})) if isinstance(t, dict)],
             "summary_at": p.get("summary_at", "07:30"), "summary": p.get("summary", "always"),
             "ntfy_topic": p.get("ntfy_topic", ""), "email": p.get("email", ""), "admin": bool(p.get("admin", False)),
         } for p in raw.get("people", [])],
@@ -163,11 +168,7 @@ def from_ui(ui: dict, old: dict) -> dict:
         if key in keys:
             raise ConfigError(f"Two places share the key {key!r}")
         keys.add(key)
-        place = _place_out(p, key)
-        days = _days_out(p.get("days"), place["name"])
-        if days != "all":
-            place["days"] = days
-        places[key] = place
+        places[key] = _place_out(p, key)
     raw["places"] = places
 
     people = []
@@ -175,14 +176,21 @@ def from_ui(ui: dict, old: dict) -> dict:
         name = _str(p.get("name"), "person's name", 60)
         if not name:
             raise ConfigError("Every person needs a name")
-        places_for = [_str(k, "place", 60) for k in (p.get("places") or [])]
-        if not places_for:
-            raise ConfigError(f"{name}: pick at least one place")
+        trips = []
+        for t in p.get("trips") or []:
+            if not isinstance(t, dict):
+                raise ConfigError(f"{name}: a trip wasn't sent in the expected form")
+            if not isinstance(t.get("days"), list) or not t["days"]:
+                raise ConfigError(f"{name}: every trip needs at least one day")
+            trips.append({"place": _str(t.get("place"), f"{name} trip place", 60),
+                          "days": _days_out(t.get("days"), name),
+                          "from": _str(t.get("from"), f"{name} trip from", 5),
+                          "until": _str(t.get("until"), f"{name} trip until", 5)})
+        if not trips:
+            raise ConfigError(f"{name}: add at least one trip (a place, days and times)")
         summary = p.get("summary", "always")
         people.append({
-            "name": name, "places": places_for, "days": _days_out(p.get("days"), name),
-            "watch_from": _str(p.get("watch_from"), f"{name} watch from", 5),
-            "watch_until": _str(p.get("watch_until"), f"{name} watch until", 5),
+            "name": name, "trips": trips,
             "summary_at": _str(p.get("summary_at"), f"{name} summary time", 5) or "07:30",
             "summary": summary, "ntfy_topic": _str(p.get("ntfy_topic"), f"{name} ntfy topic", 100),
             "email": _str(p.get("email"), f"{name} email", 200), "admin": bool(p.get("admin")),
@@ -200,6 +208,10 @@ def _val(v) -> str:
         return repr(v)
     if isinstance(v, str):
         return json.dumps(v, ensure_ascii=False)  # JSON string escapes are valid TOML
+    if isinstance(v, dict):
+        return "{ " + ", ".join(f"{_key(k)} = {_val(x)}" for k, x in v.items()) + " }"
+    if isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
+        return "[\n" + "".join(f"  {_val(x)},\n" for x in v) + "]"
     if isinstance(v, list):
         return "[" + ", ".join(_val(x) for x in v) + "]"
     raise ConfigError(f"Can't save value {v!r}")
@@ -212,7 +224,7 @@ def _key(k: str) -> str:
 def _table(lines: list[str], header: str, d: dict):
     lines.append(header)
     for k, v in d.items():
-        if not isinstance(v, (dict, list)) or all(not isinstance(x, dict) for x in v):
+        if not isinstance(v, dict):
             lines.append(f"{_key(k)} = {_val(v)}")
     lines.append("")
 

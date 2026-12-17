@@ -73,10 +73,9 @@ Status page: `http://<server>:8095` (it also works over Tailscale).
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `watch_from` / `watch_until` | 07:00 / 09:30 | when to check, per person |
+| `trips` | | per person: each place, the days you drive there, and when to watch (`from` / `until`) |
 | `summary_at` | 07:30 | morning summary time |
 | `summary` | always | `always`, `only_if_slow`, or `off` |
-| `days` | all | per person, or per place (e.g. a store you only go to on Sundays) |
 | `alert_minutes` | 8 | how much slower than normal counts as slow |
 | `worse_minutes` | 5 | extra delay before a follow-up alert |
 | `poll_minutes` | 5 | how often to check |
