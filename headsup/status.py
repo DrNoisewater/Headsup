@@ -1,70 +1,334 @@
-"""Tiny status page: http://<server>:8080  (and /health for Portainer/uptime checks)."""
+"""The web page on the server: live status (public) and settings (password).
+
+  http://<server>:8095            status + settings page
+  /health                         for Portainer/uptime checks
+  /api                            status rows as JSON (kept for older scripts)
+"""
 
 from __future__ import annotations
 
-import html
+import hashlib
 import json
+import logging
 import threading
+import tomllib
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Callable
 
+from . import __version__, configio
+from .auth import COOKIE, SESSION_DAYS, Auth
+from .config import ConfigError, EmailConfig, NtfyConfig, parse, read_raw
 from .engine import Engine, mins
+from .notify import Notifier
+from .tomtom import TomTom, TomTomError
+
+log = logging.getLogger("headsup.web")
+PAGE = Path(__file__).parent / "web" / "index.html"
+MAX_BODY = 256 * 1024
+SOURCE = {"yours": "your history", "tomtom": "TomTom typical"}
 
 
-def _rows(engine: Engine) -> list[dict]:
-    out = []
-    for key, place in engine.cfg.places.items():
-        c = engine.state.latest.get(key)
-        row = {"place": place.name, "error": engine.state.errors.get(key)}
-        if c:
-            b = c.best
-            row.update(checked=c.when.strftime("%a %I:%M %p"), minutes=mins(b.travel_s),
-                       normal=mins(c.normal_s), extra=c.excess_min, via=b.via,
-                       normal_from=c.normal_source,
-                       holdup=(f"{b.holdups[0].what} on {b.holdups[0].road}" if b.holdups else ""))
-        out.append(row)
-    return out
+def _timezones() -> list[str]:
+    try:
+        from zoneinfo import available_timezones
+        zones = sorted(z for z in available_timezones() if "/" in z and not z.startswith(("Etc/", "SystemV/", "posix", "right")))
+        return zones + ["UTC"]
+    except Exception:
+        return ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "UTC"]
 
 
-def serve(engine: Engine, port: int):
+class App:
+    """Holds the running engine (None while Headsup isn't set up yet) and the config file."""
+
+    def __init__(self, config_path: str | Path, build: Callable[[object], Engine],
+                 engine: Engine | None = None, config_error: str | None = None):
+        self.config_path = Path(config_path)
+        self.build = build
+        self.engine = engine
+        self.config_error = config_error
+        self.lock = threading.Lock()
+        self.data_dir = engine.cfg.settings.data_dir if engine else self._data_dir_guess()
+        self.auth = Auth(self.data_dir)
+        self._zones: list[str] | None = None
+
+    def _data_dir_guess(self) -> str:
+        try:
+            return read_raw(self.config_path).get("settings", {}).get("data_dir", "/data")
+        except ConfigError:
+            return "/data"
+
+    def raw(self) -> dict:
+        try:
+            return read_raw(self.config_path)
+        except ConfigError:
+            if self.config_path.exists():
+                raise
+            return {}
+
+    def revision(self) -> str:
+        try:
+            return hashlib.sha256(self.config_path.read_bytes()).hexdigest()[:16]
+        except OSError:
+            return "none"
+
+    @property
+    def timezones(self) -> list[str]:
+        if self._zones is None:
+            self._zones = _timezones()
+        return self._zones
+
+    # -------------------------------------------------------------- reading
+    def status(self) -> dict:
+        e = self.engine
+        rows = []
+        if e:
+            for key, place in e.cfg.places.items():
+                c = e.state.latest.get(key)
+                row = {"key": key, "place": place.name, "error": e.state.errors.get(key)}
+                if c:
+                    b = c.best
+                    row.update(checked=c.when.strftime("%a %I:%M %p"), minutes=mins(b.travel_s),
+                               normal=mins(c.normal_s), extra=c.excess_min, via=b.via,
+                               normal_from=SOURCE.get(c.normal_source, c.normal_source),
+                               holdup=(f"{b.holdups[0].what} on {b.holdups[0].road}" if b.holdups else ""))
+                rows.append(row)
+        return {
+            "version": __version__, "ok": bool(e) and e.state.fail_streak < 10,
+            "last_ok": e.state.last_ok.isoformat() if e and e.state.last_ok else None,
+            "fail_streak": e.state.fail_streak if e else 0, "config_error": self.config_error,
+            "alert_minutes": e.cfg.settings.alert_minutes if e else 8, "places": rows,
+        }
+
+    def config_view(self) -> dict:
+        raw = self.raw()
+        ui, secrets = configio.to_ui(raw)
+        ok, hint = configio.writable(self.config_path)
+        s = raw.get("settings", {})
+        labels = dict(self.engine.labels) if self.engine else {}
+        return {
+            "config": ui, "secrets": secrets, "labels": labels, "revision": self.revision(),
+            "timezones": self.timezones,
+            "info": {"config_path": str(self.config_path), "writable": ok, "writable_hint": hint,
+                     "status_port": s.get("status_port", 8080), "data_dir": self.data_dir,
+                     "version": __version__, "running": self.engine is not None},
+        }
+
+    # -------------------------------------------------------------- writing
+    def save(self, ui: dict, revision: str | None) -> dict:
+        with self.lock:
+            if revision and revision != self.revision():
+                raise Conflict("The settings file was changed somewhere else since you opened this page. "
+                               "Reload to see the latest, then make your changes again.")
+            return self._write(configio.from_ui(ui, self.raw()))
+
+    def restore(self, name: str) -> dict:
+        with self.lock:
+            raw = configio.read_backup(self.data_dir, name)
+            parse(raw)
+            return self._write(raw)
+
+    def _write(self, raw: dict) -> dict:
+        cfg = parse(raw)
+        text = configio.dump(raw)
+        configio.save(self.config_path, text, self.data_dir)
+        log.info("Settings saved from the settings page")
+        self.config_error = None
+        if self.engine:
+            warnings = self.engine.apply_config(cfg)
+        else:
+            self.engine = self.build(cfg)
+            warnings = self.engine.resolve()
+        if cfg.settings.data_dir != self.data_dir:
+            warnings.append("The data folder setting changes after a restart: docker restart headsup")
+        return {"ok": True, "warnings": warnings, "labels": dict(self.engine.labels), "revision": self.revision()}
+
+    # ---------------------------------------------------------------- tests
+    def _secret(self, value, section: str, field: str) -> str:
+        if value is None:
+            return str(self.raw().get(section, {}).get(field, ""))
+        return str(value).strip()
+
+    def _tomtom(self, key_value) -> TomTom:
+        key = self._secret(key_value, "tomtom", "api_key")
+        if not key or key.startswith("PASTE"):
+            raise TomTomError("Add your TomTom API key first (Advanced tab)")
+        return TomTom(key, timeout=12)
+
+    def test_tomtom(self, body: dict) -> dict:
+        self._tomtom(body.get("api_key")).geocode("Times Square, New York, NY")
+        return {"ok": True, "message": "The key works."}
+
+    def test_address(self, body: dict) -> dict:
+        address = str(body.get("address") or "").strip()
+        if not address:
+            return {"ok": False, "error": "Type an address first"}
+        lat, lon, label = self._tomtom(body.get("api_key")).geocode(address)
+        return {"ok": True, "lat": lat, "lon": lon, "label": label}
+
+    def test_ntfy(self, body: dict) -> dict:
+        topic = str(body.get("topic") or "").strip()
+        if not topic:
+            return {"ok": False, "error": "Add a topic first"}
+        server = (str(body.get("server") or "https://ntfy.sh")).strip().rstrip("/")
+        cfg = SimpleNamespace(ntfy=NtfyConfig(server=server, token=self._secret(body.get("token"), "ntfy", "token")))
+        ok = Notifier(cfg)._ntfy(topic, "Headsup test 👋", "Alerts are working.", "default", ["car"])
+        return {"ok": True, "message": "Sent. Check the ntfy app."} if ok else \
+            {"ok": False, "error": "Couldn't send. Check the ntfy server address (and token, if it needs one)."}
+
+    def test_email(self, body: dict) -> dict:
+        e = body.get("email") or {}
+        to = str(body.get("to") or "").strip()
+        if not to:
+            return {"ok": False, "error": "Add an email address first"}
+        cfg = SimpleNamespace(email=EmailConfig(
+            enabled=True, smtp_host=str(e.get("smtp_host") or ""), smtp_port=int(e.get("smtp_port") or 587),
+            username=str(e.get("username") or ""), password=self._secret(e.get("password"), "email", "password"),
+            sender=str(e.get("from") or e.get("username") or "")))
+        ok = Notifier(cfg)._email(to, "Headsup test 👋", "Email alerts are working.")
+        return {"ok": True, "message": f"Sent to {to}."} if ok else \
+            {"ok": False, "error": "Couldn't send. Check the server, port, username and password."}
+
+
+class Conflict(Exception):
+    pass
+
+
+def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
+        server_version = "Headsup"
+
         def log_message(self, *a):
             pass
 
-        def _send(self, code, body, ctype):
-            data = body.encode()
+        # ------------------------------------------------------------ helpers
+        def _send(self, code: int, body: str | bytes, ctype: str, cookie: str | None = None):
+            data = body.encode() if isinstance(body, str) else body
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            if cookie is not None:
+                self.send_header("Set-Cookie", cookie)
             self.end_headers()
             self.wfile.write(data)
 
-        def do_GET(self):
-            if self.path.startswith("/health"):
-                ok = engine.state.fail_streak < 10
-                body = json.dumps({"ok": ok, "last_ok": engine.state.last_ok.isoformat() if engine.state.last_ok else None})
-                return self._send(200 if ok else 503, body, "application/json")
-            if self.path.startswith("/api"):
-                return self._send(200, json.dumps(_rows(engine)), "application/json")
-            trs = []
-            for r in _rows(engine):
-                e = html.escape
-                if "minutes" in r:
-                    flag = "slow" if r["extra"] >= engine.cfg.settings.alert_minutes else ""
-                    trs.append(f"<tr class='{flag}'><td>{e(r['place'])}</td><td>{r['minutes']} min</td>"
-                               f"<td>{r['normal']} min <small>({e(r['normal_from'])})</small></td>"
-                               f"<td>{r['extra']:+d}</td><td>{e(r['via'])}</td><td>{e(r['holdup'])}</td>"
-                               f"<td>{e(r['checked'])}</td></tr>")
-                else:
-                    trs.append(f"<tr><td>{e(r['place'])}</td><td colspan=6>"
-                               f"{e(r['error'] or 'not checked yet (only checks during watch hours)')}</td></tr>")
-            page = f"""<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Headsup</title><style>
-body{{font:15px system-ui;margin:16px;background:#111;color:#eee}} table{{border-collapse:collapse;width:100%}}
-td,th{{padding:8px;border-bottom:1px solid #333;text-align:left}} .slow td{{color:#ffb347}} small{{color:#888}}
-</style><h2>Headsup</h2><table><tr><th>Place</th><th>Now</th><th>Normal</th><th>Extra</th><th>Via</th>
-<th>Holdup</th><th>Checked</th></tr>{''.join(trs)}</table>"""
-            return self._send(200, page, "text/html; charset=utf-8")
+        def _json(self, code: int, obj, cookie: str | None = None):
+            self._send(code, json.dumps(obj), "application/json", cookie)
 
-    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+        def _session_cookie(self, token: str) -> str:
+            return f"{COOKIE}={token}; Path=/; Max-Age={SESSION_DAYS * 86400}; HttpOnly; SameSite=Strict"
+
+        def _logged_in(self) -> bool:
+            c = SimpleCookie()
+            try:
+                c.load(self.headers.get("Cookie", ""))
+            except Exception:
+                return False
+            return COOKIE in c and app.auth.valid(c[COOKIE].value)
+
+        def _body(self) -> dict:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                raise ValueError("Request too large")
+            data = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError("Expected a JSON object")
+            return data
+
+        # ---------------------------------------------------------------- GET
+        def do_GET(self):
+            path = self.path.split("?", 1)[0]
+            try:
+                if path == "/health":
+                    s = app.status()
+                    return self._json(200 if s["ok"] or not app.engine else 503,
+                                      {"ok": s["ok"], "last_ok": s["last_ok"], "setup_needed": not app.engine})
+                if path == "/api":
+                    return self._json(200, app.status()["places"])
+                if path == "/api/status":
+                    return self._json(200, app.status())
+                if path == "/api/auth":
+                    return self._json(200, {"setup_needed": app.auth.setup_needed, "logged_in": self._logged_in()})
+                if path.startswith("/api/"):
+                    if not self._logged_in():
+                        return self._json(401, {"error": "Please log in"})
+                    if path == "/api/config":
+                        return self._json(200, app.config_view())
+                    if path == "/api/backups":
+                        return self._json(200, {"backups": configio.backups(app.data_dir)})
+                    return self._json(404, {"error": "Not found"})
+                if path in ("/", "/index.html", "/settings"):
+                    return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                return self._send(404, "Not found", "text/plain")
+            except (ConfigError, tomllib.TOMLDecodeError) as e:
+                return self._json(500, {"error": str(e)})
+            except Exception:
+                log.exception("Web page error")
+                return self._json(500, {"error": "Something went wrong; see the container log"})
+
+        # --------------------------------------------------------------- POST
+        def do_POST(self):
+            path = self.path.split("?", 1)[0]
+            if self.headers.get("X-Headsup") != "1":  # blocks forms posted from other sites
+                return self._json(403, {"error": "Forbidden"})
+            ip = self.client_address[0]
+            try:
+                body = self._body()
+                if path == "/api/auth/setup":
+                    if not app.auth.setup_needed:
+                        return self._json(400, {"error": "A password is already set. Log in instead."})
+                    token = app.auth.set_password(str(body.get("password") or ""))
+                    return self._json(200, {"ok": True}, self._session_cookie(token))
+                if path == "/api/auth/login":
+                    wait = app.auth.blocked_for(ip)
+                    if wait:
+                        return self._json(429, {"error": f"Too many wrong tries. Wait {wait // 60 + 1} min."})
+                    if not app.auth.check_password(str(body.get("password") or "")):
+                        app.auth.failed(ip)
+                        return self._json(401, {"error": "Wrong password"})
+                    app.auth.succeeded(ip)
+                    return self._json(200, {"ok": True}, self._session_cookie(app.auth.new_session()))
+                if path == "/api/auth/logout":
+                    return self._json(200, {"ok": True}, f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
+
+                if not self._logged_in():
+                    return self._json(401, {"error": "Please log in"})
+                if path == "/api/auth/password":
+                    if not app.auth.check_password(str(body.get("current") or "")):
+                        return self._json(400, {"error": "Current password is wrong"})
+                    token = app.auth.set_password(str(body.get("new") or ""))
+                    return self._json(200, {"ok": True}, self._session_cookie(token))
+                if path == "/api/config":
+                    return self._json(200, app.save(body.get("config"), body.get("revision")))
+                if path == "/api/backups/restore":
+                    return self._json(200, app.restore(str(body.get("name") or "")))
+                tests = {"/api/test/tomtom": app.test_tomtom, "/api/test/address": app.test_address,
+                         "/api/test/ntfy": app.test_ntfy, "/api/test/email": app.test_email}
+                if path in tests:
+                    try:
+                        return self._json(200, tests[path](body))
+                    except TomTomError as e:
+                        return self._json(200, {"ok": False, "error": str(e)})
+                return self._json(404, {"error": "Not found"})
+            except Conflict as e:
+                return self._json(409, {"error": str(e)})
+            except (ConfigError, ValueError) as e:
+                return self._json(400, {"error": str(e)})
+            except Exception:
+                log.exception("Web page error")
+                return self._json(500, {"error": "Something went wrong; see the container log"})
+
+    return Handler
+
+
+def serve(app: App, port: int):
+    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(app))
+    server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

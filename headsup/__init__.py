@@ -1,3 +1,3 @@
 """Headsup - commute traffic alerts before you leave the house."""
 
-__version__ = "0.1.2"
+__version__ = "0.2.0"

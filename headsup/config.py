@@ -99,26 +99,53 @@ def _days(values) -> set[int]:
 def _place(key: str, raw: dict) -> Place:
     if "address" not in raw and not ("lat" in raw and "lon" in raw):
         raise ConfigError(f"Place {key!r} needs an address (or lat and lon)")
+    lat, lon = raw.get("lat"), raw.get("lon")
+    if (lat is None) != (lon is None):
+        raise ConfigError(f"Place {raw.get('name', key)!r}: give both lat and lon, or neither")
+    if lat is not None:
+        try:
+            lat, lon = float(lat), float(lon)
+        except (TypeError, ValueError):
+            raise ConfigError(f"Place {raw.get('name', key)!r}: lat and lon must be numbers") from None
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ConfigError(f"Place {raw.get('name', key)!r}: lat/lon are out of range")
     return Place(
         key=key,
         name=raw.get("name", key),
         address=raw.get("address", ""),
-        lat=raw.get("lat"),
-        lon=raw.get("lon"),
+        lat=lat,
+        lon=lon,
         days=_days(raw.get("days")),
     )
 
 
-def load(path: str | Path) -> Config:
+def read_raw(path: str | Path) -> dict:
     path = Path(path)
     if not path.exists():
         raise ConfigError(f"No config file at {path}. Copy config.example.toml to config.toml and fill it in.")
-    with path.open("rb") as f:
-        raw = tomllib.load(f)
+    try:
+        with path.open("rb") as f:
+            return tomllib.load(f)
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"config.toml has a typo: {e}") from None
 
+
+def load(path: str | Path) -> Config:
+    return parse(read_raw(path))
+
+
+def _int(section: dict, name: str, lo: int, hi: int, default: int) -> int:
+    v = section.get(name, default)
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise ConfigError(f"{name} must be a whole number from {lo} to {hi}, got {v!r}")
+    return v
+
+
+def parse(raw: dict) -> Config:
+    """Build and check a Config from the parsed TOML (or the settings page)."""
     key = raw.get("tomtom", {}).get("api_key", "")
     if not key or key.startswith("PASTE"):
-        raise ConfigError("Add your TomTom API key under [tomtom] api_key")
+        raise ConfigError("Add your TomTom API key (settings page: Advanced, or [tomtom] api_key in config.toml)")
 
     home = _place("home", raw.get("home", {}))
     places = {k: _place(k, v) for k, v in raw.get("places", {}).items()}
@@ -127,6 +154,14 @@ def load(path: str | Path) -> Config:
 
     s = raw.get("settings", {})
     settings = Settings(**{k: v for k, v in s.items() if k in Settings.__dataclass_fields__})
+    for name, lo, hi in (("poll_minutes", 1, 60), ("alert_minutes", 1, 120),
+                         ("worse_minutes", 1, 120), ("clear_minutes", 0, 60), ("status_port", 1, 65535)):
+        _int(s, name, lo, hi, getattr(Settings, name))
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(settings.timezone)
+    except Exception:
+        raise ConfigError(f"Unknown timezone {settings.timezone!r}; use a name like America/New_York") from None
 
     n = raw.get("ntfy", {})
     ntfy = NtfyConfig(server=n.get("server", "https://ntfy.sh").rstrip("/"), token=n.get("token", ""))
@@ -144,6 +179,8 @@ def load(path: str | Path) -> Config:
     people = []
     for p in raw.get("people", []):
         name = p.get("name", "?")
+        if any(q.name == name for q in people):
+            raise ConfigError(f"Two people are called {name!r}; give each a different name")
         missing = [k for k in p.get("places", []) if k not in places]
         if missing:
             raise ConfigError(f"{name}: unknown places {missing}; they must match a [places.<name>] section")
@@ -156,7 +193,7 @@ def load(path: str | Path) -> Config:
             days=_days(p.get("days")),
             watch_from=_time(p.get("watch_from", "07:00"), f"{name} watch_from"),
             watch_until=_time(p.get("watch_until", "09:30"), f"{name} watch_until"),
-            summary_at=_time(p.get("summary_at", "07:30"), f"{name} summary_at"),
+            summary_at=_time(p.get("summary_at") or "07:30", f"{name} summary_at"),
             summary=summary,
             ntfy_topic=p.get("ntfy_topic", ""),
             email=p.get("email", ""),
