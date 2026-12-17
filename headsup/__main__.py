@@ -19,7 +19,7 @@ from . import __version__
 from .config import ConfigError, load
 from .engine import Engine, mins
 from .notify import Notifier
-from .status import serve
+from .status import App, serve
 from .store import Store
 from .tomtom import TomTom
 
@@ -35,16 +35,27 @@ def main(argv=None) -> int:
 
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+    def build(cfg):
+        return Engine(cfg, TomTom(cfg.tomtom_key), Notifier(cfg), Store(cfg.settings.data_dir))
+
     try:
         cfg = load(args.config)
     except ConfigError as e:
         log.error("Config problem: %s", e)
-        return 2
+        if args.test_notify or args.check_now:
+            return 2
+        # Keep the web page up so it can be fixed from the settings page.
+        port = int(os.environ.get("HEADSUP_PORT", 8080))
+        app = App(args.config, build, config_error=str(e))
+        serve(app, port)
+        log.info("Not set up yet. Open the settings page (port %d inside the container) to finish setup.", port)
+        while app.engine is None:
+            time.sleep(2)
+        return run(app)
 
     tz = ZoneInfo(cfg.settings.timezone)
-    store = Store(cfg.settings.data_dir)
-    notifier = Notifier(cfg)
-    engine = Engine(cfg, TomTom(cfg.tomtom_key), notifier, store)
+    engine = build(cfg)
+    notifier = engine.notifier
 
     if args.test_notify:
         ok = all(notifier.send(p, "Headsup test 👋", f"Alerts for {p.name} are working.", "default", ["car"])
@@ -69,12 +80,19 @@ def main(argv=None) -> int:
                   f"({c.excess_min:+d})  via {b.via}{hold}")
         return 0 if not engine.state.errors else 1
 
+    app = App(args.config, build, engine=engine)
+    serve(app, cfg.settings.status_port)
+    log.info("Status and settings page on port %d", cfg.settings.status_port)
+    return run(app)
+
+
+def run(app: App) -> int:
+    cfg = app.engine.cfg
     log.info("Headsup %s watching %d places for %d people", __version__, len(cfg.places), len(cfg.people))
-    serve(engine, cfg.settings.status_port)
-    log.info("Status page on port %d", cfg.settings.status_port)
     while True:
+        engine = app.engine
         try:
-            engine.tick(datetime.now(tz))
+            engine.tick(datetime.now(ZoneInfo(engine.cfg.settings.timezone)))  # timezone can change live
         except Exception:
             log.exception("Unexpected error; will keep going")
         time.sleep(60 - time.time() % 60 + 1)  # wake just after each minute

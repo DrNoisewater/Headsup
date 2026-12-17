@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -52,6 +53,27 @@ class Engine:
         self.state = State()
         self.coords: dict[str, tuple[float, float]] = {}
         self.labels: dict[str, str] = {}
+        self.lock = threading.RLock()  # the settings page swaps config while the loop runs
+
+    def apply_config(self, cfg: Config) -> list[str]:
+        """Switch to new settings without a restart. Returns address problems."""
+        with self.lock:
+            old = {p.key: p for p in [self.cfg.home, *self.cfg.places.values()]}
+            new = {p.key: p for p in [cfg.home, *cfg.places.values()]}
+            for key in list(self.coords):
+                o, n = old.get(key), new.get(key)
+                if not n or (o.address, o.lat, o.lon) != (n.address, n.lat, n.lon):
+                    self.coords.pop(key, None)
+                    self.labels.pop(key, None)
+                    self.state.latest.pop(key, None)
+                    self.state.errors.pop(key, None)
+            if self.cfg.home.key not in self.coords:  # home moved: every drive time changed
+                self.state.latest.clear()
+            self.cfg = cfg
+            self.notifier.cfg = cfg
+            if hasattr(self.provider, "key"):
+                self.provider.key = cfg.tomtom_key
+            return self.resolve()
 
     # ------------------------------------------------------------------ setup
     def _locate(self, place: Place) -> tuple[float, float]:
@@ -147,6 +169,10 @@ class Engine:
 
     # ------------------------------------------------------------------ tick
     def tick(self, now: datetime):
+        with self.lock:
+            self._tick(now)
+
+    def _tick(self, now: datetime):
         today = now.date().isoformat()
         problems = self.resolve()
         active = [p for p in self.cfg.people if self.is_active(p, now) and self.places_today(p, now)]

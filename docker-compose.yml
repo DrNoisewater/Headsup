@@ -6,10 +6,10 @@ services:
     environment:
       - TZ=America/New_York
     volumes:
-      - ./config.toml:/config/config.toml:ro   # your settings (never committed)
+      - ./config.toml:/config/config.toml      # your settings (never committed); the settings page saves here
       - headsup-data:/data                     # learned drive times
     ports:
-      - "8095:8080"                            # status page at http://<server>:8095 (change 8095 if taken)
+      - "8095:8080"                            # status + settings page at http://<server>:8095 (change 8095 if taken)
 
 volumes:
   headsup-data:

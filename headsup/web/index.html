@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Headsup</title>
+<style>
+[hidden]{display:none!important}
+:root{--bg:#0f1115;--panel:#171a21;--panel2:#1d212a;--line:#2a2f3a;--text:#e8eaf0;--mute:#9aa3b2;--accent:#4f7cff;--accent-t:#fff;--ok:#34c759;--warn:#f5a524;--bad:#ff5a5f;--shadow:0 2px 10px rgba(0,0,0,.35);--r:13px}
+@media(prefers-color-scheme:light){:root{--bg:#f4f6fa;--panel:#fff;--panel2:#f0f2f7;--line:#dde1ea;--text:#171a21;--mute:#586073;--accent:#3560e6;--ok:#1a8f3c;--warn:#b26a00;--bad:#d1242f;--shadow:0 2px 10px rgba(20,30,60,.08)}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{font-weight:700;font-size:18px;letter-spacing:-.01em}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute);transition:background .3s}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+.spacer{flex:1}
+.shell{display:flex;max-width:1180px;margin:0 auto;gap:24px;padding:20px 18px 120px}
+nav.tabs{width:180px;flex:none;display:flex;flex-direction:column;gap:4px;position:sticky;top:76px;align-self:flex-start}
+nav.tabs button{display:flex;align-items:center;gap:10px;padding:10px 12px;border:0;border-radius:10px;background:none;color:var(--mute);text-align:left;transition:background .15s,color .15s}
+nav.tabs button:hover{background:var(--panel2);color:var(--text)}
+nav.tabs button[aria-current=page]{background:var(--accent);color:var(--accent-t)}
+main{flex:1;min-width:0;max-width:920px}
+@media(max-width:759px){.shell{display:block;padding:0 12px 120px}nav.tabs{width:auto;flex-direction:row;overflow-x:auto;position:sticky;top:55px;z-index:15;background:var(--bg);padding:10px 12px;margin:0 -12px;-webkit-overflow-scrolling:touch}nav.tabs button{white-space:nowrap;border-radius:99px;background:var(--panel);padding:8px 14px}nav.tabs button svg{display:none}}
+h1{font-size:22px;margin:4px 0 14px;letter-spacing:-.01em}
+h2{font-size:16px;margin:0 0 4px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:18px;margin-bottom:14px}
+.card.center{max-width:400px;margin:40px auto}
+.muted{color:var(--mute)}.small{font-size:13px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}.row>.field{flex:1;min-width:140px}
+.field{margin:12px 0}
+.field>label,.lbl{display:block;font-weight:600;font-size:13px;margin-bottom:5px}
+input[type=text],input[type=password],input[type=time],input[type=email],input[type=url]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);transition:border-color .15s,box-shadow .15s;min-height:42px}
+input:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
+input[aria-invalid=true]{border-color:var(--bad)}
+input:disabled{opacity:.5}
+.hint{font-size:12.5px;color:var(--mute);margin-top:4px}
+.err{font-size:12.5px;color:var(--bad);margin-top:4px}.err:empty{display:none}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);transition:filter .15s,transform .05s;min-height:40px}
+.btn:hover:not(:disabled){filter:brightness(1.15)}.btn:active:not(:disabled){transform:scale(.98)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-t);font-weight:600}
+.btn.danger{color:var(--bad)}
+.btn.sm{padding:6px 10px;min-height:34px;font-size:13px}
+.btn.ghost{background:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--panel2);color:var(--mute);font-size:13.5px;transition:all .15s}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-t)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:var(--panel2);padding:8px 12px;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-t)}
+.stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.stepper button{width:42px;height:42px;border:0;background:var(--panel2);font-size:20px}
+.stepper input{width:64px!important;text-align:center;border:0!important;border-radius:0!important}
+.switch{display:flex;align-items:center;gap:10px;cursor:pointer;margin:12px 0}
+.switch button{width:44px;height:26px;border-radius:99px;border:0;background:var(--line);position:relative;transition:background .2s;flex:none}
+.switch button::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s}
+.switch button[aria-checked=true]{background:var(--accent)}.switch button[aria-checked=true]::after{transform:translateX(18px)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-size:13px;background:var(--panel2);border:1px solid var(--line)}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-weight:600;font-size:13px}
+.badge.ok{background:color-mix(in srgb,var(--ok) 20%,transparent);color:var(--ok)}
+.badge.warn{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
+.badge.bad{background:color-mix(in srgb,var(--bad) 20%,transparent);color:var(--bad)}
+.badge.neutral{background:var(--panel2);color:var(--mute)}
+.big{font-size:38px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.grid .card{margin:0}
+.banner{border-radius:12px;padding:12px 14px;margin-bottom:14px;border:1px solid}
+.banner.bad{background:color-mix(in srgb,var(--bad) 14%,transparent);border-color:var(--bad)}
+.banner.warn{background:color-mix(in srgb,var(--warn) 14%,transparent);border-color:var(--warn)}
+details.dis{margin-top:12px}details.dis summary{cursor:pointer;color:var(--accent);font-size:13.5px}
+.collapsible>.head{display:flex;align-items:center;gap:10px;cursor:pointer;background:none;border:0;width:100%;text-align:left;padding:0}
+.collapsible .chev{transition:transform .2s}.collapsible.open .chev{transform:rotate(90deg)}
+.collapsible .body{display:none;margin-top:12px;border-top:1px solid var(--line);padding-top:6px}.collapsible.open .body{display:block}
+.result{font-size:13px;margin-left:8px;display:inline-flex;align-items:center;gap:5px;vertical-align:middle}
+.result.ok{color:var(--ok)}.result.bad{color:var(--bad)}
+.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.inline>input{flex:1;min-width:160px}
+.spin{width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+.shake{animation:sh .4s}@keyframes sh{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.savebar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(0,0,0,.3);padding:10px 18px calc(10px + env(safe-area-inset-bottom));transform:translateY(110%);transition:transform .25s}
+.savebar.show{transform:none}
+.savebar:not(.show){visibility:hidden}
+.savebar .in{max-width:1140px;margin:0 auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.savebar .msg{flex:1;min-width:150px;font-weight:600}
+.savebar .berr{flex-basis:100%;color:var(--bad);font-size:13.5px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.fixlink{background:none;border:0;color:var(--warn);text-decoration:underline;padding:0}
+#toasts{position:fixed;top:64px;right:14px;left:14px;z-index:60;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+.toast{pointer-events:auto;max-width:440px;padding:11px 15px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);box-shadow:var(--shadow);animation:in .25s}
+.toast.ok{border-color:var(--ok)}.toast.bad{border-color:var(--bad)}.toast.warn{border-color:var(--warn)}
+@keyframes in{from{opacity:0;transform:translateY(-8px)}}
+.modal-bg{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:18px}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:420px;width:100%;padding:20px;box-shadow:var(--shadow)}
+.modal .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+table.bk{width:100%;border-collapse:collapse}table.bk td{padding:8px 4px;border-bottom:1px solid var(--line)}
+dl.info{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}dl.info dt{color:var(--mute)}dl.info dd{margin:0;word-break:break-all}
+.sum{font-size:13px;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><span class="brand">Headsup</span><span id="sdot" class="dot" role="img" aria-label="Status unknown"></span><span class="spacer"></span><button id="logout" class="btn sm ghost" hidden></button></header>
+<div class="shell"><nav class="tabs" id="tabs" aria-label="Sections"></nav><main id="main" tabindex="-1"></main></div>
+<div class="savebar" id="savebar" role="region" aria-label="Unsaved changes"></div>
+<div id="toasts" aria-live="polite" role="status"></div>
+<script>
+"use strict";
+const $ = (s, r) => (r || document).querySelector(s);
+// append/replaceChildren print null/false as text; skip them everywhere.
+for (const m of ["append", "replaceChildren"]) {
+  const orig = Element.prototype[m];
+  Element.prototype[m] = function (...kids) { return orig.apply(this, kids.filter(k => k != null && k !== false && k !== "")); };
+}
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in (attrs || {})) {
+    const v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k.slice(0, 2) === "on") e.addEventListener(k.slice(2), v);
+    else if (k === "value") e.value = v;
+    else if (v === true) e.setAttribute(k, "");
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat(9)) { if (k == null || k === false) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); }
+  return e;
+}
+const ICONS = {
+  status: "M3 12h4l3-8 4 16 3-8h4", people: "M16 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0M4 21a8 8 0 0 1 16 0", places: "M12 21s-7-6.200-7-11a7 7 0 0 1 14 0c0 4.800-7 11-7 11z", alerts: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4",
+  notify: "M4 5h16v14H4zM4 7l8 6 8-6", adv: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4",
+  chev: "M9 6l6 6-6 6", check: "M5 12l5 5 9-10", x: "M6 6l12 12M18 6L6 18", out: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10", copy: "M9 9h11v11H9zM5 15V5h10", eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 12h0", plus: "M12 5v14M5 12h14", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
+};
+function icon(n) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "i"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", ICONS[n]); s.append(p); return s; }
+const clone = o => JSON.parse(JSON.stringify(o));
+let uid = 0; const nid = () => "f" + (++uid);
+
+/* ---------- state ---------- */
+const TABS = [["status", "Status"], ["people", "People"], ["places", "Places"], ["alerts", "Alerts"], ["notify", "Notifications"], ["adv", "Advanced"]];
+const DAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
+const ALLDAYS = DAYS.map(x => x[0]);
+const S = { tab: "status", auth: null, status: null, statusErr: false, original: null, draft: null, revision: null, secrets: {}, labels: {}, info: null, timezones: [], saving: false, saveError: "", conflict: false, open: {}, editSecret: {}, backups: null };
+let errs = {};
+
+/* ---------- api ---------- */
+async function api(path, method, body) {
+  let r;
+  const headers = method === "POST" ? { "Content-Type": "application/json", "X-Headsup": "1" } : undefined;
+  try { r = await fetch(path, { method: method || "GET", credentials: "same-origin", headers, body: body !== undefined ? JSON.stringify(body) : undefined }); }
+  catch (e) { toast("Can't reach Headsup", "bad"); return { ok: false, status: 0, data: { error: "Can't reach Headsup" } }; }
+  let data = null; try { data = await r.json(); } catch (e) { data = {}; }
+  if (r.status === 401 && !/^\/api\/auth\/(login|setup|password)/.test(path) && S.auth && S.auth.logged_in) { S.auth.logged_in = false; render(); }
+  return { ok: r.ok, status: r.status, data: data || {} };
+}
+const post = (p, b) => api(p, "POST", b === undefined ? {} : b);
+function toast(msg, kind, ms) { const t = h("div", { class: "toast " + (kind || "") }, msg); $("#toasts").append(t); setTimeout(() => t.remove(), ms || 5000); }
+
+function confirmBox(title, text, okLabel, danger) {
+  return new Promise(res => {
+    const prev = document.activeElement;
+    const done = v => { bg.remove(); if (prev && prev.focus) prev.focus(); res(v); };
+    const ok = h("button", { class: "btn " + (danger ? "danger" : "primary"), onclick: () => done(true) }, okLabel);
+    const bg = h("div", { class: "modal-bg", onclick: e => { if (e.target === bg) done(false); }, onkeydown: e => { if (e.key === "Escape") done(false); } },
+      h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title }, h("h2", {}, title), h("p", { class: "muted" }, text),
+        h("div", { class: "acts" }, h("button", { class: "btn", onclick: () => done(false) }, "Cancel"), ok)));
+    document.body.append(bg); ok.focus();
+  });
+}
+
+/* ---------- form helpers ---------- */
+function field(label, input, o) {
+  o = o || {}; const id = nid(); input.id = id;
+  if (o.err) input.setAttribute("aria-describedby", id + "e");
+  return h("div", { class: "field" }, h("label", { for: id }, label), input, o.hint && h("div", { class: "hint" }, o.hint), o.err && h("div", { class: "err", id: id + "e", "data-err": o.err }));
+}
+const errSpan = key => h("div", { class: "err", "data-err": key });
+function textIn(obj, key, o) {
+  o = o || {};
+  return h("input", { type: o.type || "text", value: obj[key] == null ? "" : obj[key], placeholder: o.ph, autocomplete: o.ac || "off", autocapitalize: "off", spellcheck: "false", list: o.list, inputmode: o.mode,
+    oninput: e => { obj[key] = o.parse ? o.parse(e.target.value) : e.target.value; changed(); } });
+}
+function numIn(obj, key) { return h("input", { type: "text", inputmode: "decimal", value: obj[key] == null ? "" : obj[key], placeholder: "optional", oninput: e => { const v = e.target.value.trim(); obj[key] = v === "" ? null : (isNaN(Number(v)) ? v : Number(v)); changed(); } }); }
+function toggle(label, on, fn) { return h("label", { class: "switch" }, h("button", { type: "button", role: "switch", "aria-checked": String(!!on), "aria-label": label, onclick: () => fn(!on) }), h("span", {}, label)); }
+function chipsDays(obj, key, onchange) {
+  const wrap = h("div", { class: "chips", role: "group", "aria-label": "Days" });
+  const paint = () => wrap.replaceChildren(...DAYS.map(([d, l]) => h("button", { type: "button", class: "chip", "aria-pressed": String((obj[key] || []).includes(d)), onclick: () => { const a = new Set(obj[key] || []); a.has(d) ? a.delete(d) : a.add(d); obj[key] = ALLDAYS.filter(x => a.has(x)); paint(); changed(); onchange && onchange(); } }, l)));
+  paint();
+  const q = (t, ds) => h("button", { type: "button", class: "btn sm ghost", onclick: () => { obj[key] = ds.slice(); paint(); changed(); onchange && onchange(); } }, t);
+  return h("div", {}, wrap, h("div", { class: "inline", style: "margin-top:6px" }, q("Every day", ALLDAYS), q("Weekdays", ["mon", "tue", "wed", "thu", "fri"])));
+}
+function secretField(label, obj, key, secretKey, o) {
+  o = o || {}; const id = nid(), saved = !!S.secrets[secretKey];
+  const box = h("div", { class: "field" });
+  if (!saved || S.editSecret[secretKey]) {
+    const inp = h("input", { id, type: "password", autocomplete: "new-password", spellcheck: "false", autocapitalize: "off", value: obj[key] || "", placeholder: saved ? "New value (leave blank to remove)" : "", oninput: e => { obj[key] = (saved || e.target.value !== "") ? e.target.value : null; changed(); } });
+    const eye = h("button", { type: "button", class: "btn sm", "aria-label": "Show or hide", onclick: () => { inp.type = inp.type === "password" ? "text" : "password"; } }, icon("eye"));
+    box.append(h("label", { for: id }, label), h("div", { class: "inline" }, inp, eye, saved && h("button", { type: "button", class: "btn sm ghost", onclick: () => { S.editSecret[secretKey] = false; obj[key] = null; render(); } }, "Cancel")));
+  } else {
+    box.append(h("span", { class: "lbl" }, label), h("div", { class: "inline" }, h("span", { class: "pill" }, icon("check"), "•••••••• Saved"),
+      h("button", { type: "button", class: "btn sm", onclick: () => { S.editSecret[secretKey] = true; obj[key] = ""; render(); const i = $("main input[type=password]"); i && i.focus(); } }, "Change")));
+  }
+  if (o.hint) box.append(h("div", { class: "hint" }, o.hint));
+  return box;
+}
+function testBtn(label, fn, show) {
+  const res = h("span", { class: "result", "aria-live": "polite" });
+  const b = h("button", { type: "button", class: "btn sm" }, label);
+  b.addEventListener("click", async () => {
+    b.disabled = true; res.className = "result"; res.replaceChildren(h("span", { class: "spin" }));
+    let r; try { r = await fn(); } catch (e) { r = { ok: false, error: "Something went wrong" }; }
+    b.disabled = false;
+    if (r.ok) { res.className = "result ok"; res.replaceChildren(icon("check"), show ? show(r) : (r.message || "Worked")); }
+    else { res.className = "result bad"; res.replaceChildren(icon("x"), r.error || "Failed"); }
+  });
+  return h("span", { class: "inline", style: "display:inline-flex" }, b, res);
+}
+async function testCall(path, body) { const r = await post(path, body); if (r.status === 0) return { ok: false, error: "Can't reach Headsup" }; if (r.data.ok === undefined) return r.ok ? { ok: true } : { ok: false, error: r.data.error || "Failed" }; return r.data; }
+function randTopic() { const c = "abcdefghijklmnopqrstuvwxyz0123456789", a = new Uint8Array(12); crypto.getRandomValues(a); return "headsup-" + Array.from(a, x => c[x % 36]).join(""); }
+
+/* ---------- validation ---------- */
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const tabOf = k => k.startsWith("person") ? "people" : (k.startsWith("place") || k.startsWith("home")) ? "places" : k.startsWith("s.") ? "alerts" : (k.startsWith("email") || k.startsWith("ntfy")) ? "notify" : "adv";
+function validate() {
+  const e = {}, d = S.draft; if (!d) return e;
+  const ints = (key, v, lo, hi) => { if (!Number.isInteger(v) || v < lo || v > hi) e[key] = `Enter a whole number from ${lo} to ${hi}`; };
+  const s = d.settings;
+  ints("s.alert", s.alert_minutes, 1, 120); ints("s.worse", s.worse_minutes, 1, 120); ints("s.clear", s.clear_minutes, 0, 60); ints("s.poll", s.poll_minutes, 1, 60);
+  if (!s.timezone) e["s.tz"] = "Choose a timezone";
+  if (!d.home.address.trim() && d.home.lat == null) e["home.address"] = "Enter your home address";
+  geo(e, "home", d.home);
+  if (d.email.enabled) { if (!d.email.smtp_host.trim()) e["email.host"] = "Enter the mail server"; ints("email.port", d.email.smtp_port, 1, 65535); if (!d.email.from.trim()) e["email.from"] = "Enter a From address"; }
+  if (!d.ntfy.server.trim()) e["ntfy.server"] = "Enter the ntfy server address";
+  d.places.forEach((p, i) => { if (!p.name.trim()) e["place." + i + ".name"] = "Enter a name"; if (!p.address.trim() && p.lat == null) e["place." + i + ".address"] = "Enter an address"; geo(e, "place." + i, p); });
+  const seen = new Set();
+  d.people.forEach((p, i) => {
+    const k = "person." + i + ".", nm = p.name.trim().toLowerCase();
+    if (!nm) e[k + "name"] = "Enter a name"; else if (seen.has(nm)) e[k + "name"] = "Another person already has this name"; seen.add(nm);
+    if (!p.places.length) e[k + "places"] = "Pick at least one place";
+    if (!TIME.test(p.watch_from)) e[k + "from"] = "Enter a time"; if (!TIME.test(p.watch_until)) e[k + "until"] = "Enter a time";
+    if (TIME.test(p.watch_from) && TIME.test(p.watch_until) && p.watch_from >= p.watch_until) e[k + "until"] = "Must be after the start time";
+    if (p.summary !== "off" && !TIME.test(p.summary_at)) e[k + "sum"] = "Enter a time";
+    if (!p.ntfy_topic.trim() && !p.email.trim()) e[k + "contact"] = "Add a phone alert topic or an email so they can be notified";
+    if (p.email.trim() && !/^[^@\s]+@[^@\s]+$/.test(p.email.trim())) e[k + "email"] = "That doesn't look like an email address";
+  });
+  return e;
+}
+function geo(e, k, o) {
+  const a = o.lat, b = o.lon, bad = v => v != null && (typeof v !== "number" || !isFinite(v));
+  if (bad(a) || bad(b)) { e[k + ".geo"] = "Latitude and longitude must be numbers"; return; }
+  if ((a == null) !== (b == null)) e[k + ".geo"] = "Fill in both latitude and longitude, or neither";
+  else if (a != null && (a < -90 || a > 90 || b < -180 || b > 180)) e[k + ".geo"] = "Latitude must be -90 to 90 and longitude -180 to 180";
+}
+const isDirty = () => !!S.draft && JSON.stringify(S.draft) !== JSON.stringify(S.original);
+
+/* ---------- change tracking + save bar ---------- */
+function changed() { refreshErrs(); updateBar(); }
+function refreshErrs() {
+  errs = validate();
+  document.querySelectorAll("[data-err]").forEach(el => { const m = errs[el.getAttribute("data-err")] || ""; if (el.textContent !== m) el.textContent = m; });
+  document.querySelectorAll("input[aria-describedby]").forEach(i => { const el = document.getElementById(i.getAttribute("aria-describedby")); i.setAttribute("aria-invalid", String(!!(el && el.textContent))); });
+  const bad = new Set(Object.keys(errs).map(tabOf));
+  document.querySelectorAll("#tabs button").forEach(b => { const m = b.querySelector(".md"); if (m) m.remove(); if (bad.has(b.dataset.tab)) b.append(h("span", { class: "md", style: "color:var(--bad);margin-left:auto", role: "img", "aria-label": "has problems" }, "•")); });
+}
+function updateBar() {
+  const bar = $("#savebar"), dirty = isDirty() && S.auth && S.auth.logged_in && S.tab !== "status";
+  bar.classList.toggle("show", !!dirty);
+  if (!dirty) { bar.replaceChildren(); return; }
+  const n = Object.keys(errs).length, ro = S.info && !S.info.writable;
+  const fix = n ? h("button", { class: "fixlink", onclick: jumpToError }, n === 1 ? "1 thing to fix" : n + " things to fix") : null;
+  bar.replaceChildren(h("div", { class: "in" },
+    S.saveError && h("div", { class: "berr", role: "alert" }, S.saveError, S.conflict && h("button", { class: "btn sm", onclick: reloadSettings }, "Reload settings")),
+    h("span", { class: "msg" }, "You have unsaved changes", fix && [" · ", fix]),
+    h("button", { class: "btn", disabled: S.saving, onclick: discard }, "Discard"),
+    h("button", { class: "btn primary", disabled: S.saving || n > 0 || ro, onclick: save_ }, S.saving && h("span", { class: "spin" }), "Save changes")));
+}
+function jumpToError() {
+  const keys = Object.keys(errs); if (!keys.length) return;
+  const first = keys.find(k => tabOf(k) === S.tab) || keys[0];
+  const m = first.match(/^(person|place)\.(\d+)/); if (m) S.open[m[1] + m[2]] = true;
+  if (tabOf(first) !== S.tab) { S.tab = tabOf(first); render(); } else if (m) render();
+  setTimeout(() => { const el = document.querySelector(`[data-err="${first}"]`), inp = el && el.closest(".field") && el.closest(".field").querySelector("input"); (inp || el) && (inp || el).scrollIntoView({ block: "center", behavior: "smooth" }); inp && inp.focus({ preventScroll: true }); }, 60);
+}
+function discard() { S.draft = clone(S.original); S.editSecret = {}; S.saveError = ""; S.conflict = false; render(); }
+async function reloadSettings() {
+  if (!await confirmBox("Reload settings?", "Your unsaved changes will be thrown away and the latest saved settings will be loaded.", "Reload", true)) return;
+  S.saveError = ""; S.conflict = false; S.editSecret = {}; await loadConfig(); render();
+}
+async function save_() {
+  if (S.saving) return; S.saving = true; S.saveError = ""; S.conflict = false; updateBar();
+  const r = await post("/api/config", { config: S.draft, revision: S.revision });
+  S.saving = false;
+  if (r.ok) {
+    toast("Saved — Headsup is using the new settings", "ok");
+    (r.data.warnings || []).forEach(w => toast(w, "warn", 9000));
+    S.editSecret = {}; await loadConfig(); render(); loadStatus();
+  } else if (r.status === 409) { S.saveError = r.data.error || "The settings file changed on disk."; S.conflict = true; updateBar(); }
+  else if (r.status !== 401 && r.status !== 0) { S.saveError = r.data.error || "Could not save"; updateBar(); }
+  else updateBar();
+}
+window.addEventListener("beforeunload", e => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+/* ---------- loading ---------- */
+async function loadConfig() {
+  const r = await api("/api/config");
+  if (!r.ok) return false;
+  const d = r.data; S.draft = clone(d.config); S.revision = d.revision; S.secrets = d.secrets || {}; S.labels = d.labels || {}; S.info = d.info || {}; S.timezones = d.timezones || [];
+  S.draft.people.forEach(p => { p.admin = !!p.admin; p.days = p.days && p.days.length ? p.days : ALLDAYS.slice(); });
+  S.draft.places.forEach(p => { p.days = p.days && p.days.length ? p.days : ALLDAYS.slice(); });
+  S.original = clone(S.draft);
+  return true;
+}
+async function loadStatus() {
+  const r = await api("/api/status");
+  if (r.ok) { S.status = r.data; S.statusErr = false; } else S.statusErr = true;
+  updateDot();
+  if (S.tab === "status") renderStatus();
+}
+function updateDot() {
+  const dot = $("#sdot"); let c = "", t = "Needs setup";
+  const d = S.status;
+  if (S.statusErr) { c = "bad"; t = "Can't read status"; }
+  else if (d && !d.config_error) {
+    const rows = d.places || [];
+    if (d.ok === false || rows.some(r => r.error)) { c = "bad"; t = "A check is failing"; }
+    else if (rows.some(r => r.minutes != null && r.extra >= d.alert_minutes)) { c = "warn"; t = "Traffic is slow"; }
+    else if (rows.some(r => r.minutes != null)) { c = "ok"; t = "All good"; }
+    else { t = "Waiting for the first check"; }
+  }
+  dot.className = "dot " + c; dot.setAttribute("aria-label", t); dot.title = t;
+}
+
+/* ---------- shell ---------- */
+function render() {
+  $("#tabs").replaceChildren(...TABS.map(([k, l]) => h("button", { "data-tab": k, "aria-current": S.tab === k ? "page" : null, onclick: () => go(k) }, icon(k), l)));
+  const lo = $("#logout"); lo.hidden = !(S.auth && S.auth.logged_in); lo.replaceChildren(icon("out"), "Log out"); lo.onclick = logout;
+  const main = $("#main");
+  if (S.tab === "status") renderStatus();
+  else if (!S.auth) main.replaceChildren(h("div", { class: "card center" }, h("span", { class: "spin" })));
+  else if (!S.auth.logged_in) renderAuth();
+  else if (!S.draft) main.replaceChildren(h("div", { class: "card center" }, h("span", { class: "spin" })));
+  else {
+    const t = { people: tabPeople, places: tabPlaces, alerts: tabAlerts, notify: tabNotify, adv: tabAdv }[S.tab];
+    main.replaceChildren(h("h1", {}, TABS.find(x => x[0] === S.tab)[1]),
+      S.info && !S.info.writable && h("div", { class: "banner bad", role: "alert" }, h("b", {}, "Settings can't be saved. "), S.info.writable_hint || "The config file is read-only."), t());
+  }
+  refreshErrs(); updateBar();
+}
+async function go(tab) {
+  S.tab = tab; render(); window.scrollTo(0, 0);
+  if (tab === "status") { loadStatus(); return; }
+  if (!S.auth || !S.auth.logged_in) await loadAuth();
+  if (S.auth && S.auth.logged_in && !S.draft) { await loadConfig(); render(); }
+  if (tab === "adv" && S.auth && S.auth.logged_in) loadBackups();
+}
+async function loadAuth() { const r = await api("/api/auth"); S.auth = r.ok ? r.data : (S.auth || { setup_needed: false, logged_in: false }); render(); }
+async function logout() { await post("/api/auth/logout"); S.auth.logged_in = false; S.draft = null; S.original = null; S.tab = "status"; render(); loadStatus(); }
+
+function renderAuth() {
+  const setup = S.auth.setup_needed;
+  const p1 = h("input", { type: "password", autocomplete: setup ? "new-password" : "current-password", id: "pw1" }), p2 = h("input", { type: "password", autocomplete: "new-password", id: "pw2" });
+  const msg = h("div", { class: "err", role: "alert" }), btn = h("button", { class: "btn primary", type: "submit" }, setup ? "Create password" : "Unlock settings");
+  const eye = h("button", { type: "button", class: "btn sm", "aria-label": "Show or hide password", onclick: () => { const t = p1.type === "password" ? "text" : "password"; p1.type = t; p2.type = t; } }, icon("eye"));
+  const card = h("form", { class: "card center", novalidate: true, onsubmit: async e => {
+    e.preventDefault(); msg.textContent = "";
+    if (setup && p1.value.length < 8) { msg.textContent = "Use at least 8 characters"; return; }
+    if (setup && p1.value !== p2.value) { msg.textContent = "The two passwords don't match"; return; }
+    if (!p1.value) { msg.textContent = "Enter the password"; return; }
+    btn.disabled = true;
+    const r = await post(setup ? "/api/auth/setup" : "/api/auth/login", { password: p1.value });
+    btn.disabled = false;
+    if (r.ok) { S.auth = { setup_needed: false, logged_in: true }; await loadConfig(); render(); if (S.tab === "adv") loadBackups(); }
+    else { msg.textContent = r.status === 401 ? "Wrong password" : (r.data.error || "Something went wrong"); if (r.status === 401) { card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake"); } }
+  } },
+    h("h2", {}, setup ? "Create a settings password" : "Enter password"),
+    h("p", { class: "muted small" }, setup ? "This stops other people on your network from changing Headsup. Pick something you will remember." : "Enter the settings password to continue."),
+    h("div", { class: "field" }, h("label", { for: "pw1" }, "Password"), h("div", { class: "inline" }, p1, eye)),
+    setup && h("div", { class: "field" }, h("label", { for: "pw2" }, "Confirm password"), p2), msg, h("div", { style: "margin-top:12px" }, btn));
+  $("#main").replaceChildren(card); p1.focus();
+}
+
+/* ---------- Status tab ---------- */
+function renderStatus() {
+  if (S.tab !== "status") return;
+  const d = S.status, kids = [h("h1", {}, "Status")];
+  if (!d && !S.statusErr) kids.push(h("div", { class: "card" }, h("span", { class: "spin" }), " Loading…"));
+  if (S.statusErr) kids.push(h("div", { class: "banner bad" }, "Can't read status right now."));
+  if (d) {
+    if (d.config_error) {
+      const key = /api.?key|tomtom/i.test(d.config_error);
+      kids.push(h("div", { class: "card", style: "border-color:var(--warn)" }, h("h2", {}, "Headsup isn't running yet"), h("p", { class: "muted" }, d.config_error), h("button", { class: "btn primary", onclick: () => go(key ? "adv" : "people") }, "Open settings")));
+    }
+    const rows = d.places || [];
+    if (rows.length) kids.push(h("div", { class: "grid" }, rows.map(r => placeCard(r, d.alert_minutes))));
+    else if (!d.config_error) kids.push(h("div", { class: "card muted" }, "No places yet. Add some in settings."));
+    kids.push(h("p", { class: "muted small" }, d.last_ok ? "Last successful check: " + fmtTime(d.last_ok) : "No successful check yet.", d.version && "  ·  v" + d.version));
+  }
+  $("#main").replaceChildren(...kids);
+}
+function fmtTime(v) { const t = new Date(v); return isNaN(t) ? String(v) : t.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); }
+function placeCard(r, alertMin) {
+  const c = h("div", { class: "card" }, h("h2", {}, r.place || "Place"));
+  if (r.minutes == null) { c.append(h("p", { class: r.error ? "" : "muted", style: r.error ? "color:var(--bad)" : "" }, r.error || "Not checked yet — only checks during watch hours")); return c; }
+  const ex = r.extra || 0, kind = ex <= 0 ? "ok" : ex >= alertMin ? (ex >= alertMin * 2 ? "bad" : "warn") : "neutral";
+  c.append(h("div", { class: "big" }, r.minutes + " min"),
+    h("div", { class: "inline", style: "margin:6px 0" }, h("span", { class: "muted" }, "normally " + r.normal + (r.normal_from ? ` (${r.normal_from})` : "")), h("span", { class: "badge " + kind }, (ex > 0 ? "+" : "") + ex + " min")),
+    r.via && h("div", { class: "small" }, "via " + r.via), r.holdup && h("div", { class: "small", style: "color:var(--warn)" }, r.holdup),
+    r.error && h("div", { class: "small", style: "color:var(--bad)" }, r.error),
+    r.checked && h("div", { class: "muted small", style: "margin-top:6px" }, "Checked " + r.checked));
+  return c;
+}
+
+/* ---------- People tab ---------- */
+function daySummary(days) {
+  const a = days || []; if (!a.length || a.length === 7) return "Every day";
+  if (a.join() === "mon,tue,wed,thu,fri") return "Mon–Fri";
+  return DAYS.filter(d => a.includes(d[0])).map(d => d[1]).join(", ");
+}
+function collapsible(id, headKids, bodyKids) {
+  const c = h("div", { class: "card collapsible" + (S.open[id] ? " open" : "") });
+  const chev = icon("chev"); chev.setAttribute("class", "i chev");
+  const head = h("button", { type: "button", class: "head", "aria-expanded": String(!!S.open[id]), onclick: () => { S.open[id] = !S.open[id]; c.classList.toggle("open", S.open[id]); head.setAttribute("aria-expanded", String(!!S.open[id])); } }, chev, headKids);
+  c.append(head, h("div", { class: "body" }, bodyKids)); return c;
+}
+function tabPeople() {
+  const d = S.draft, out = [];
+  if (!d.places.length) out.push(h("div", { class: "banner warn" }, "Add at least one place first (Places tab) so people can be alerted about it."));
+  d.people.forEach((p, i) => out.push(personCard(p, i)));
+  if (!d.people.length) out.push(h("div", { class: "card muted" }, "No one is set up yet."));
+  out.push(h("button", { class: "btn primary", onclick: () => { d.people.push({ name: "", places: d.places.map(x => x.key), days: ALLDAYS.slice(), watch_from: "07:00", watch_until: "09:30", summary_at: "07:30", summary: "always", ntfy_topic: randTopic(), email: "", admin: false }); S.open["person" + (d.people.length - 1)] = true; render(); } }, icon("plus"), "Add person"));
+  return h("div", {}, out);
+}
+function personCard(p, i) {
+  const d = S.draft, k = "person." + i + ".";
+  const nameEl = h("b", {}), sumEl = h("div", { class: "sum" });
+  const upd = () => { sumEl.textContent = `${daySummary(p.days)} · ${p.watch_from}–${p.watch_until} · ${p.places.length} place${p.places.length === 1 ? "" : "s"}`; nameEl.textContent = p.name || "New person"; };
+  const name = textIn(p, "name", { ph: "e.g. Sam", ac: "name" }); name.addEventListener("input", upd);
+  const topic = textIn(p, "ntfy_topic", { ph: "headsup-…" }), email = textIn(p, "email", { type: "email", ph: "name@example.com", ac: "email" });
+  const placeChips = h("div", { class: "chips", role: "group", "aria-label": "Places" });
+  const paintP = () => placeChips.replaceChildren(...d.places.map(pl => h("button", { type: "button", class: "chip", "aria-pressed": String(p.places.includes(pl.key)), onclick: () => { p.places = p.places.includes(pl.key) ? p.places.filter(x => x !== pl.key) : [...p.places, pl.key]; paintP(); changed(); upd(); } }, pl.name || "(unnamed)")));
+  paintP();
+  const sumAt = textIn(p, "summary_at", { type: "time" }); sumAt.disabled = p.summary === "off";
+  const seg = h("div", { class: "seg", role: "group", "aria-label": "Morning summary" });
+  const paintSeg = () => seg.replaceChildren(...[["always", "Always"], ["only_if_slow", "Only if slow"], ["off", "Off"]].map(([v, l]) => h("button", { type: "button", "aria-pressed": String(p.summary === v), onclick: () => { p.summary = v; sumAt.disabled = v === "off"; paintSeg(); changed(); } }, l)));
+  paintSeg();
+  const tFrom = textIn(p, "watch_from", { type: "time" }), tUntil = textIn(p, "watch_until", { type: "time" });
+  [tFrom, tUntil].forEach(x => x.addEventListener("input", upd));
+  const body = [
+    field("Name", name, { err: k + "name" }),
+    h("div", { class: "field" }, h("span", { class: "lbl" }, "Places to check"), placeChips, errSpan(k + "places")),
+    h("div", { class: "field" }, h("span", { class: "lbl" }, "Days"), chipsDays(p, "days", upd)),
+    h("div", { class: "row" }, field("Watch from", tFrom, { err: k + "from" }), field("Watch until", tUntil, { err: k + "until" })),
+    h("div", { class: "row" }, h("div", { class: "field" }, h("span", { class: "lbl" }, "Morning summary"), seg), field("Summary time", sumAt, { err: k + "sum" })),
+    field("Phone alerts (ntfy topic)", topic, { hint: "Install the ntfy app and subscribe to this topic. Treat it like a password." }),
+    h("div", { class: "inline" },
+      h("button", { type: "button", class: "btn sm", onclick: () => { p.ntfy_topic = randTopic(); topic.value = p.ntfy_topic; changed(); } }, "Generate random"),
+      h("button", { type: "button", class: "btn sm", onclick: async () => { try { await navigator.clipboard.writeText(p.ntfy_topic); toast("Copied", "ok", 2000); } catch (e) { topic.select(); toast("Couldn't copy automatically; the text is selected", "warn", 3000); } } }, icon("copy"), "Copy"),
+      testBtn("Send test", () => p.ntfy_topic.trim() ? testCall("/api/test/ntfy", { server: d.ntfy.server, token: d.ntfy.token, topic: p.ntfy_topic.trim() }) : Promise.resolve({ ok: false, error: "Enter a topic first" }))),
+    errSpan(k + "contact"),
+    field("Email (optional)", email, { err: k + "email" }),
+    d.email.enabled ? testBtn("Send test email", () => p.email.trim() ? testCall("/api/test/email", { email: d.email, to: p.email.trim() }) : Promise.resolve({ ok: false, error: "Enter an email first" })) : h("div", { class: "hint" }, "Turn on email in the Notifications tab to use it."),
+    toggle("Gets 'Headsup is broken' messages", p.admin, v => { p.admin = v; render(); }),
+    h("div", { style: "margin-top:8px" }, h("button", { type: "button", class: "btn danger sm", onclick: async () => { if (await confirmBox("Remove " + (p.name || "this person") + "?", "They will stop receiving alerts.", "Remove", true)) { d.people.splice(i, 1); S.open = {}; render(); } } }, icon("trash"), "Remove person"))
+  ];
+  const c = collapsible("person" + i, h("span", { style: "flex:1;min-width:0" }, nameEl, sumEl), body);
+  upd(); return c;
+}
+
+/* ---------- Places tab ---------- */
+const FRESH = new WeakSet(); /* places not yet named: key is derived from the first name typed, then fixed */
+function makeKey(name) {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "place", used = new Set(S.draft.places.map(p => p.key));
+  let k = base, n = 2; while (used.has(k)) k = base + "_" + n++;
+  return k;
+}
+function addrBlock(o, k, labelKey) {
+  const label = h("div", { class: "hint" }), setLabel = t => { label.textContent = t ? "Found: " + t : ""; };
+  setLabel(S.labels[labelKey]);
+  const addr = textIn(o, "address", { ph: "Street, city", ac: "street-address" });
+  addr.addEventListener("input", () => setLabel(""));
+  const chk = testBtn("Check address", () => o.address.trim() ? testCall("/api/test/address", { address: o.address.trim(), api_key: S.draft.tomtom.api_key }) : Promise.resolve({ ok: false, error: "Enter an address first" }), r => {
+    const link = (r.lat != null && r.lon != null) ? h("a", { href: `https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lon}#map=16/${r.lat}/${r.lon}`, target: "_blank", rel: "noopener", style: "color:var(--accent);margin-left:6px" }, "View on map") : null;
+    return h("span", {}, `Found: ${r.label || "OK"}${r.lat != null ? ` (${(+r.lat).toFixed(4)}, ${(+r.lon).toFixed(4)})` : ""}`, link);
+  });
+  const pin = h("details", { class: "dis", open: o.lat != null || o.lon != null }, h("summary", {}, "Pin exact spot (optional)"),
+    h("div", { class: "row" }, field("Latitude", numIn(o, "lat")), field("Longitude", numIn(o, "lon"))), errSpan(k + ".geo"), h("div", { class: "hint" }, "Right-click the spot in Google Maps to copy"));
+  return h("div", {}, field("Address", addr, { err: k + ".address" }), label, chk, pin);
+}
+function tabPlaces() {
+  const d = S.draft, out = [];
+  out.push(h("div", { class: "card" }, h("h2", {}, "Home"), h("div", { class: "muted small" }, "Where your drives start."), addrBlock(d.home, "home", "home")));
+  d.places.forEach((p, i) => {
+    const k = "place." + i, nameEl = h("span", {}, p.name || "New place");
+    const nm = textIn(p, "name", { ph: "e.g. Work" }); nm.addEventListener("input", () => { nameEl.textContent = p.name || "New place"; });
+    nm.addEventListener("change", () => { if (FRESH.has(p) && p.name.trim()) { FRESH.delete(p); const old = p.key; p.key = "\u0000"; const nk = makeKey(p.name); p.key = nk; d.people.forEach(x => { x.places = x.places.map(y => y === old ? nk : y); }); changed(); } });
+    const dayWrap = h("div", { class: "field" });
+    let on = p.days.length < 7;
+    const paintDays = () => dayWrap.replaceChildren(toggle("Only drive here on certain days", on, v => { on = v; p.days = v ? ["mon", "tue", "wed", "thu", "fri"] : ALLDAYS.slice(); paintDays(); changed(); }), on ? chipsDays(p, "days") : null);
+    paintDays();
+    out.push(h("div", { class: "card" }, h("div", { class: "inline" }, h("h2", { style: "flex:1;margin:0" }, nameEl),
+      h("button", { type: "button", class: "btn sm danger", onclick: async () => {
+        const users = d.people.filter(x => x.places.includes(p.key)).map(x => x.name || "(unnamed)");
+        if (await confirmBox("Delete " + (p.name || "this place") + "?", users.length ? "It will also be removed from: " + users.join(", ") + "." : "No one is using it.", "Delete", true)) { d.people.forEach(x => { x.places = x.places.filter(y => y !== p.key); }); d.places.splice(i, 1); S.open = {}; render(); }
+      } }, icon("trash"), "Delete")),
+      field("Name", nm, { err: k + ".name" }), addrBlock(p, k, p.key), dayWrap));
+  });
+  out.push(h("button", { class: "btn primary", onclick: () => { const np = { key: makeKey("place"), name: "", address: "", lat: null, lon: null, days: ALLDAYS.slice() }; FRESH.add(np); d.places.push(np); render(); const ins = document.querySelectorAll("main input[placeholder='e.g. Work']"); ins.length && ins[ins.length - 1].focus(); } }, icon("plus"), "Add place"));
+  return h("div", {}, out);
+}
+/* ---------- Alerts tab ---------- */
+function stepper(label, obj, key, lo, hi, text, errKey) {
+  const id = nid();
+  const inp = h("input", { id, type: "text", inputmode: "numeric", value: obj[key], "aria-describedby": id + "e", oninput: e => { const v = e.target.value.trim(); obj[key] = /^-?\d+$/.test(v) ? parseInt(v, 10) : v; changed(); } });
+  const step = n => () => { let v = Number(obj[key]); if (!Number.isFinite(v)) v = lo; v = Math.min(hi, Math.max(lo, v + n)); obj[key] = v; inp.value = v; changed(); };
+  return h("div", { class: "field" }, h("label", { for: id }, label), h("div", { class: "stepper" }, h("button", { type: "button", "aria-label": "Less", onclick: step(-1) }, "−"), inp, h("button", { type: "button", "aria-label": "More", onclick: step(1) }, "+")),
+    h("div", { class: "hint" }, text), h("div", { class: "err", id: id + "e", "data-err": errKey }));
+}
+function tabAlerts() {
+  const s = S.draft.settings;
+  return h("div", {}, h("div", { class: "card" },
+    stepper("Alert when slower by (minutes)", s, "alert_minutes", 1, 120, "Alert when the drive is this many minutes slower than normal.", "s.alert"),
+    stepper("Alert again if worse by (minutes)", s, "worse_minutes", 1, 120, "Send another alert if it gets this much worse.", "s.worse"),
+    stepper("Cleared when within (minutes)", s, "clear_minutes", 0, 60, "Send 'cleared up' when it's back within this of normal.", "s.clear"),
+    stepper("Check every (minutes)", s, "poll_minutes", 1, 60, "How often to check during watch hours. TomTom's free plan allows 2,500 checks a day.", "s.poll")),
+    h("div", { class: "card" }, h("datalist", { id: "tzlist" }, S.timezones.map(z => h("option", { value: z }))),
+      field("Timezone", textIn(s, "timezone", { list: "tzlist", ph: "e.g. America/New_York" }), { hint: "Start typing to search. Watch hours use this timezone.", err: "s.tz" })));
+}
+
+/* ---------- Notifications tab ---------- */
+function tabNotify() {
+  const d = S.draft, e = d.email;
+  const card1 = h("div", { class: "card" }, h("h2", {}, "Phone alerts (ntfy)"),
+    field("ntfy server", textIn(d.ntfy, "server", { type: "url", ph: "https://ntfy.sh" }), { hint: "Use https://ntfy.sh or your own server.", err: "ntfy.server" }),
+    secretField("Access token (optional)", d.ntfy, "token", "ntfy_token", { hint: "Only needed for a private ntfy server." }),
+    h("div", { class: "hint" }, "Send a test from a person's card in the People tab."));
+  const card2 = h("div", { class: "card" }, h("h2", {}, "Email"), toggle("Send emails too", e.enabled, v => { e.enabled = v; render(); }));
+  if (e.enabled) card2.append(
+    h("div", { class: "row" }, field("Mail server", textIn(e, "smtp_host", { ph: "smtp.gmail.com" }), { err: "email.host" }), field("Port", textIn(e, "smtp_port", { mode: "numeric", parse: v => /^\d+$/.test(v.trim()) ? parseInt(v, 10) : v }), { err: "email.port" })),
+    field("Username", textIn(e, "username")),
+    secretField("Password", e, "password", "email_password", { hint: "For Gmail, create an 'app password' in your Google account security settings. Your normal password won't work." }),
+    field("Send from", textIn(e, "from", { ph: "you@example.com" }), { err: "email.from" }),
+    h("div", { class: "hint" }, "Send a test email from a person's card in the People tab."));
+  return h("div", {}, card1, card2);
+}
+
+/* ---------- Advanced tab ---------- */
+async function loadBackups() { const r = await api("/api/backups"); S.backups = r.ok ? (r.data.backups || []) : []; const el = $("#bk"); if (S.tab === "adv" && el) el.replaceWith(backupsCard()); }
+function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
+function backupsCard() {
+  const c = h("div", { class: "card", id: "bk" }, h("h2", {}, "Backups"), h("div", { class: "muted small" }, "Every save keeps a copy of the previous settings."));
+  if (S.backups == null) c.append(h("span", { class: "spin" }));
+  else if (!S.backups.length) c.append(h("p", { class: "muted" }, "No backups yet."));
+  else c.append(h("table", { class: "bk" }, S.backups.map(b => h("tr", {}, h("td", {}, h("div", {}, b.when || b.name), h("div", { class: "muted small" }, b.size != null ? fmtSize(b.size) : "")),
+    h("td", { style: "text-align:right" }, h("button", { class: "btn sm", onclick: async () => {
+      if (!await confirmBox("Restore this backup?", "Your current settings will be replaced with the version from " + (b.when || b.name) + ".", "Restore")) return;
+      const r = await post("/api/backups/restore", { name: b.name });
+      if (r.ok) { toast("Backup restored", "ok"); (r.data.warnings || []).forEach(w => toast(w, "warn", 9000)); S.editSecret = {}; await loadConfig(); render(); loadBackups(); loadStatus(); }
+      else if (r.status !== 401 && r.status) toast(r.data.error || "Could not restore", "bad");
+    } }, "Restore"))))));
+  return c;
+}
+function tabAdv() {
+  const d = S.draft, i = S.info || {};
+  const pmsg = h("span", { class: "result", role: "alert" });
+  const cur = h("input", { type: "password", autocomplete: "current-password", id: "pwc" }), nw = h("input", { type: "password", autocomplete: "new-password", id: "pwn" });
+  const pbtn = h("button", { type: "submit", class: "btn" }, "Change password");
+  return h("div", {},
+    h("div", { class: "card" }, h("h2", {}, "TomTom API key"),
+      secretField("API key", d.tomtom, "api_key", "tomtom_key", { hint: "Free key at developer.tomtom.com" }),
+      testBtn("Test key", () => testCall("/api/test/tomtom", { api_key: d.tomtom.api_key }))),
+    h("div", { class: "card" }, h("h2", {}, "About this server"), h("dl", { class: "info", style: "margin-top:10px" },
+      h("dt", {}, "Settings file"), h("dd", {}, i.config_path || "–"), h("dt", {}, "Data folder"), h("dd", {}, i.data_dir || "–"),
+      h("dt", {}, "Port"), h("dd", {}, String(i.status_port || "–"), h("div", { class: "muted small" }, "Change it in docker-compose.yml")), h("dt", {}, "Version"), h("dd", {}, i.version || "–"))),
+    backupsCard(),
+    h("form", { class: "card", onsubmit: async e => {
+      e.preventDefault(); pmsg.className = "result";
+      if (nw.value.length < 8) { pmsg.className = "result bad"; pmsg.textContent = "New password needs 8+ characters"; return; }
+      pbtn.disabled = true; const r = await post("/api/auth/password", { current: cur.value, new: nw.value }); pbtn.disabled = false;
+      if (r.ok) { pmsg.className = "result ok"; pmsg.textContent = "Password changed"; cur.value = nw.value = ""; } else { pmsg.className = "result bad"; pmsg.textContent = r.data.error || "Could not change password"; }
+    } }, h("h2", {}, "Change settings password"),
+      h("div", { class: "row" }, h("div", { class: "field" }, h("label", { for: "pwc" }, "Current password"), cur), h("div", { class: "field" }, h("label", { for: "pwn" }, "New password"), nw)), pbtn, pmsg),
+    h("div", { class: "card" }, h("button", { class: "btn", onclick: logout }, icon("out"), "Log out")));
+}
+
+/* ---------- boot ---------- */
+(async function () {
+  render();
+  await Promise.all([loadAuth(), loadStatus()]);
+  setInterval(() => { if (!document.hidden && S.tab === "status") loadStatus(); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && S.tab === "status") loadStatus(); });
+})();
+</script>
+</body>
+</html>
