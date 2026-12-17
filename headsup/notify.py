@@ -16,11 +16,12 @@ PRIORITY = {"low": 2, "default": 3, "high": 4, "urgent": 5}
 
 
 class Notifier:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, on_sent=None):
         self.cfg = cfg
+        self.on_sent = on_sent  # called with (person, title, message, priority, ok, kind) for the sent log
 
     def send(self, person: Person, title: str, message: str, priority: str = "default",
-             tags: list[str] | None = None) -> bool:
+             tags: list[str] | None = None, kind: str = "alert") -> bool:
         ok = False
         if person.ntfy_topic:
             ok |= self._ntfy(person.ntfy_topic, title, message, priority, tags or [])
@@ -28,6 +29,11 @@ class Notifier:
             ok |= self._email(person.email, title, message)
         if not ok:
             log.error("Could not deliver to %s: %s", person.name, title)
+        if self.on_sent:
+            try:
+                self.on_sent(person.name, title, message, priority, ok, kind)
+            except Exception:
+                log.exception("Couldn't record a sent notification")
         return ok
 
     def _ntfy(self, topic, title, message, priority, tags) -> bool:

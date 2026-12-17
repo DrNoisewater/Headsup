@@ -14,7 +14,10 @@ import threading
 import tomllib
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import datetime
 from pathlib import Path
+from urllib.parse import parse_qs
+from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from typing import Callable
 
@@ -81,13 +84,23 @@ class App:
         return self._zones
 
     # -------------------------------------------------------------- reading
+    def now(self) -> datetime:
+        tz = self.engine.cfg.settings.timezone if self.engine else "America/New_York"
+        try:
+            return datetime.now(ZoneInfo(tz))
+        except Exception:
+            return datetime.now().astimezone()
+
     def status(self) -> dict:
         e = self.engine
-        rows = []
+        rows, weather, holiday, paused = [], None, None, []
         if e:
-            for key, place in e.cfg.places.items():
+            now = self.now()
+            for key in e.routes():
                 c = e.state.latest.get(key)
-                row = {"key": key, "place": place.name, "error": e.state.errors.get(key)}
+                row = {"key": key, "route": key, "direction": "home" if key.endswith("~home") else "to",
+                       "place": e._name(key), "label": e._name(key), "error": e.state.errors.get(key),
+                       "leave": e.leave_info(key, now)}
                 if c:
                     b = c.best
                     row.update(checked=c.when.strftime("%a %I:%M %p"), minutes=mins(b.travel_s),
@@ -95,12 +108,44 @@ class App:
                                normal_from=SOURCE.get(c.normal_source, c.normal_source),
                                holdup=(f"{b.holdups[0].what} on {b.holdups[0].road}" if b.holdups else ""))
                 rows.append(row)
+            holiday = e.day_off(now.date())
+            paused = [p.name for p in e.cfg.people if p.paused(now.date())]
+            if e.weather and e.cfg.settings.weather and "home" in e.coords:
+                try:
+                    weather = e.weather.today(*e.coords["home"], e.cfg.settings.timezone, now, e.fahrenheit())
+                except Exception:
+                    log.exception("Weather lookup failed")
         return {
             "version": __version__, "ok": bool(e) and e.state.fail_streak < 10,
             "last_ok": e.state.last_ok.isoformat() if e and e.state.last_ok else None,
             "fail_streak": e.state.fail_streak if e else 0, "config_error": self.config_error,
             "alert_minutes": e.cfg.settings.alert_minutes if e else 8, "places": rows,
+            "weather": weather, "holiday": holiday, "paused": paused,
         }
+
+    def usual(self) -> dict:
+        """Usual drive minutes per route, for showing when arrive-by trips are watched."""
+        e = self.engine
+        if not e:
+            return {}
+        now, out = self.now(), {}
+        for p in e.cfg.people:
+            for t in p.trips:
+                if t.route not in out:
+                    s = e.usual_s(t, now)
+                    out[t.route] = mins(s) if s else None
+        for key in e.routes():
+            if key not in out:
+                s = e.store.last_typical(key)
+                out[key] = mins(s) if s else None
+        return out
+
+    def history(self, route: str, days: int) -> dict:
+        e = self.engine
+        if not e or route.split("~")[0] not in e.cfg.places:
+            return {"route": route, "label": route, "days": [], "usual": []}
+        data = e.store.history(route, self.now(), max(1, min(60, days)))
+        return {"route": route, "label": e._name(route), **data}
 
     def config_view(self) -> dict:
         raw = self.raw()
@@ -109,7 +154,7 @@ class App:
         s = raw.get("settings", {})
         labels = dict(self.engine.labels) if self.engine else {}
         return {
-            "config": ui, "secrets": secrets, "labels": labels, "revision": self.revision(),
+            "config": ui, "secrets": secrets, "labels": labels, "revision": self.revision(), "usual": self.usual(),
             "timezones": self.timezones,
             "info": {"config_path": str(self.config_path), "writable": ok, "writable_hint": hint,
                      "status_port": s.get("status_port", 8080), "data_dir": self.data_dir,
@@ -122,7 +167,7 @@ class App:
             if revision and revision != self.revision():
                 raise Conflict("The settings file was changed somewhere else since you opened this page. "
                                "Reload to see the latest, then make your changes again.")
-            return self._write(configio.from_ui(ui, self.raw()))
+            return self._write(configio.from_ui(ui, self.raw(), today=self.now().date()))
 
     def restore(self, name: str) -> dict:
         with self.lock:
@@ -206,7 +251,7 @@ def send_message(app: "App", body: dict) -> dict:
     if not people:
         return {"ok": False, "error": "Pick at least one person"}
     tags = {"urgent": ["rotating_light"], "high": ["warning"]}.get(priority, ["speech_balloon"])
-    results = {p.name: app.engine.notifier.send(p, title or "Message from Headsup", message, priority, tags)
+    results = {p.name: app.engine.notifier.send(p, title or "Message from Headsup", message, priority, tags, kind="message")
                for p in people}
     log.info("Admin message sent to %s", ", ".join(f"{n} ({'ok' if ok else 'failed'})" for n, ok in results.items()))
     failed = [n for n, ok in results.items() if not ok]
@@ -284,6 +329,18 @@ def make_handler(app: App):
                         return self._json(401, {"error": "Please log in"})
                     if path == "/api/config":
                         return self._json(200, app.config_view())
+                    q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2]).items()}
+                    if path == "/api/history":
+                        return self._json(200, app.history(q.get("route", ""), int(q.get("days", "21") or 21)))
+                    if path == "/api/sent":
+                        items = app.engine.store.sent(int(q.get("limit", "100") or 100)) if app.engine else []
+                        return self._json(200, {"items": items})
+                    if path == "/api/holidays":
+                        from .holidays import holidays
+                        year = app.now().year
+                        days = [{"date": d.isoformat(), "name": n} for y in (year, year + 1)
+                                for d, n in holidays(q.get("country", ""), y)]
+                        return self._json(200, {"holidays": days})
                     if path == "/api/backups":
                         return self._json(200, {"backups": configio.backups(app.data_dir)})
                     return self._json(404, {"error": "Not found"})

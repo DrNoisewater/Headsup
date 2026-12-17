@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from headsup.config import load
 from headsup.engine import Engine
+from headsup.notify import Notifier
 from headsup.store import Store
 from headsup.tomtom import Holdup, Route, TomTomError, parse_route
 
@@ -62,7 +63,8 @@ class FakeTomTom:
         self.calls += 1
         if self.fail:
             raise TomTomError("Couldn't reach TomTom: timeout")
-        key = {39.3: "mason", 39.2: "milford", 39.1: "beechmont"}[dest[0]]
+        spot = origin if dest[0] == 39.0 else dest  # the drive home: look up by where it starts
+        key = {39.3: "mason", 39.2: "milford", 39.1: "beechmont"}[spot[0]]
         self.asked.append(key)
         m = self.minutes[key]
         holdups = [Holdup("I-275", "a crash", (m - self.typical[key]) * 60)] if m - self.typical[key] >= 5 else []
@@ -74,7 +76,7 @@ class FakeNotifier:
     def __init__(self):
         self.sent = []
 
-    def send(self, person, title, message, priority="default", tags=None):
+    def send(self, person, title, message, priority="default", tags=None, kind="alert"):
         self.sent.append((person.name, title, message, priority))
         return True
 
@@ -228,9 +230,7 @@ trips = [
 """
 
 
-class TripTest(unittest.TestCase):
-    """Each person picks, per place, the days and the times to watch."""
-
+class TripBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = Path(self.tmp.name) / "config.toml"
@@ -246,6 +246,10 @@ class TripTest(unittest.TestCase):
         while t < datetime.fromisoformat(f"{day}T{end}").replace(tzinfo=TZ):
             self.e.tick(t)
             t += timedelta(minutes=1)
+
+
+class TripTest(TripBase):
+    """Each person picks, per place, the days and the times to watch."""
 
     def test_each_trip_has_its_own_days_and_times(self):
         self.run_day("2026-12-17", "06:00", "18:00")  # Thursday
@@ -267,11 +271,13 @@ class TripTest(unittest.TestCase):
         import tomllib
         raw = tomllib.loads(self.path.read_text())
         ui, _ = configio.to_ui(raw)
-        self.assertEqual(ui["people"][0]["trips"][1], {"place": "milford", "days": ["sat"], "from": "16:00", "until": "17:00"})
+        trip = ui["people"][0]["trips"][1]
+        self.assertEqual({k: trip[k] for k in ("place", "days", "mode", "from", "until")},
+                         {"place": "milford", "days": ["sat"], "mode": "window", "from": "16:00", "until": "17:00"})
         ui["people"][0]["trips"][1]["days"] = ["sat", "sun"]
         new = configio.from_ui(ui, raw)
         text = configio.dump(new)
-        self.assertIn('{ place = "milford", days = ["sat", "sun"], from = "16:00", until = "17:00" }', text)
+        self.assertIn('{ place = "milford", days = ["sat", "sun"], mode = "window", from = "16:00", until = "17:00" }', text)
         self.assertEqual(sorted(load_text(text, self.tmp.name).people[0].trips[1].days), [5, 6])
 
     def test_bad_trip_rejected(self):
@@ -291,7 +297,7 @@ def load_text(text, folder):
     return load(p)
 
 
-class MessageTest(TripTest):
+class MessageTest(TripBase):
     """The admin's own message from the settings page."""
 
     def test_send_to_chosen_people(self):
@@ -303,3 +309,78 @@ class MessageTest(TripTest):
         self.assertEqual(self.n.sent, [("Me", "Hi", "Snow tomorrow", "high")])
         self.assertFalse(send_message(app, {"to": ["Me"], "message": "  "})["ok"])
         self.assertFalse(send_message(app, {"to": ["Nobody"], "message": "x"})["ok"])
+
+
+ARRIVE = TRIPS.replace('''trips = [
+  {{ place = "mason", days = ["mon", "tue", "wed", "thu", "fri"], from = "07:00", until = "08:00" }},
+  {{ place = "milford", days = ["sat"], from = "16:00", until = "17:00" }},
+]''', '''trips = [
+  {{ place = "mason", days = ["mon", "tue", "wed", "thu", "fri"], mode = "arrive", arrive_by = "08:00", lead = 30 }},
+  {{ place = "mason", direction = "home", days = ["thu"], mode = "window", from = "17:00", until = "17:30" }},
+  {{ place = "milford", date = "2026-12-19", mode = "arrive", arrive_by = "12:00" }},
+]
+summary_at = "06:00"''')
+
+
+class ArriveByTest(TripBase):
+    """Arrive-by trips, drives home, one-off trips, pauses and days off."""
+
+    def setUp(self):
+        super().setUp()
+        self.path.write_text(ARRIVE.format(data=self.tmp.name))
+        self.e.apply_config(load(self.path))
+
+    def test_arrive_by_watches_before_usual_leave_time(self):
+        self.run_day("2026-12-17", "05:00", "09:00")
+        # Mason usually 40 min, arrive 08:00 -> leave 07:20; watch 06:50-07:30 (the first guess is 30 min)
+        times = sorted({t for t in self.tt.asked})
+        self.assertEqual(times, ["mason"])
+        summary = next(s for s in self.n.sent if s[1].startswith("Morning"))
+        self.assertIn("leave by 07:20", summary[2])
+
+    def test_leave_by_in_alert(self):
+        self.tt.minutes["mason"] = 55  # +15
+        self.run_day("2026-12-17", "06:00", "08:00")
+        summary = next(s for s in self.n.sent if s[1] == "⚠️ Traffic this morning")
+        self.assertIn("For Mason, leave by 07:05 to arrive by 08:00", summary[2])
+        self.e.store.put("day:2026-12-18:summary:Me", True)  # next day: no summary, so a plain alert
+        self.run_day("2026-12-18", "06:00", "08:00")
+        alert = next(s for s in self.n.sent if s[1].startswith("⚠️ Mason"))
+        self.assertIn("Leave by 07:05 to arrive by 08:00", alert[2])
+
+    def test_drive_home_goes_the_other_way(self):
+        seen = []
+        real = self.tt.routes
+        self.tt.routes = lambda o, d: (seen.append((o, d)), real(o, d))[1]
+        self.run_day("2026-12-17", "17:00", "17:30")
+        self.assertTrue(seen and all(d == self.e.coords["home"] for _, d in seen))
+        self.assertIn("mason~home", self.e.state.latest)
+        self.assertEqual(self.e._name("mason~home"), "Mason → Home")
+
+    def test_one_off_trip_only_on_its_date(self):
+        self.run_day("2026-12-26", "10:00", "12:00")  # a later Saturday
+        self.assertNotIn("milford", self.tt.asked)
+        self.run_day("2026-12-19", "10:00", "12:00")
+        self.assertIn("milford", self.tt.asked)
+
+    def test_pause_and_days_off(self):
+        text = self.path.read_text()
+        self.path.write_text(text.replace('ntfy_topic = "me"', 'ntfy_topic = "me"\npaused_until = "2026-12-17"'))
+        self.e.apply_config(load(self.path))
+        self.run_day("2026-12-17", "05:00", "09:00")
+        self.assertEqual(self.tt.calls, 0)
+        self.path.write_text(text.replace('data_dir', 'holidays = "US"\ndata_dir'))
+        self.e.apply_config(load(self.path))
+        self.run_day("2026-12-25", "05:00", "09:00")  # Christmas, a Friday
+        self.assertEqual(self.tt.calls, 0)
+        self.assertEqual(self.e.day_off(datetime(2026, 12, 25).date()), "Christmas Day")
+
+    def test_sent_log_and_history(self):
+        store = self.e.store
+        self.e.notifier = Notifier(self.e.cfg, on_sent=store.log_sent)
+        self.e.notifier._ntfy = lambda *a: True
+        self.run_day("2026-12-17", "06:00", "08:00")
+        self.assertEqual(store.sent()[0]["kind"], "summary")
+        h = store.history("mason", datetime.fromisoformat("2026-12-17T09:00").replace(tzinfo=TZ))
+        self.assertEqual(h["days"][0]["date"], "2026-12-17")
+        self.assertTrue(h["days"][0]["points"])

@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
-from .config import Config, Person, Place
+from .config import Config, Person, Place, Trip
 from .notify import Notifier
 from .store import Store
 from .tomtom import Route, TomTomError
@@ -19,9 +19,13 @@ def mins(seconds: float) -> int:
     return int(round(seconds / 60))
 
 
+def hhmm(t: time | datetime) -> str:
+    return t.strftime("%H:%M")
+
+
 @dataclass
 class Check:
-    place: str
+    place: str          # route key: "work" (home -> work) or "work~home" (work -> home)
     when: datetime
     routes: list[Route]
     normal_s: int
@@ -44,12 +48,23 @@ class State:
     last_ok: datetime | None = None
 
 
+def holiday_name(country: str, day: date) -> str | None:
+    if not country:
+        return None
+    try:
+        from .holidays import holiday_name as lookup
+    except ImportError:  # pragma: no cover
+        return None
+    return lookup(country, day)
+
+
 class Engine:
-    def __init__(self, cfg: Config, provider, notifier: Notifier, store: Store):
+    def __init__(self, cfg: Config, provider, notifier: Notifier, store: Store, weather=None):
         self.cfg = cfg
         self.provider = provider
         self.notifier = notifier
         self.store = store
+        self.weather = weather  # optional headsup.weather.Weather
         self.state = State()
         self.coords: dict[str, tuple[float, float]] = {}
         self.labels: dict[str, str] = {}
@@ -65,7 +80,9 @@ class Engine:
                 if not n or (o.address, o.lat, o.lon) != (n.address, n.lat, n.lon):
                     self.coords.pop(key, None)
                     self.labels.pop(key, None)
-                    self.state.latest.pop(key, None)
+                    for route in [r for r in self.state.latest if r.split("~")[0] == key]:
+                        self.state.latest.pop(route, None)
+                        self.state.errors.pop(route, None)
                     self.state.errors.pop(key, None)
             if self.cfg.home.key not in self.coords:  # home moved: every drive time changed
                 self.state.latest.clear()
@@ -102,17 +119,77 @@ class Engine:
                 problems.append(f"{place.name}: {e}")
         return problems
 
-    # -------------------------------------------------------------- checking
-    def places_now(self, person: Person, now: datetime) -> list[str]:
-        """Places this person has a trip being watched right now."""
-        wd, t = now.weekday(), now.time()
-        return list(dict.fromkeys(trip.place for trip in person.trips if trip.active(wd, t)))
+    # ------------------------------------------------------------- schedule
+    def day_off(self, day: date) -> str | None:
+        """Why today is a day off (public holiday or a household day off), else None."""
+        s = self.cfg.settings
+        if day.isoformat() in s.days_off:
+            return "Day off"
+        return holiday_name(s.holidays, day)
 
+    def usual_s(self, trip: Trip, now: datetime) -> int | None:
+        """Usual drive time for a trip's route, used to work out when to watch an arrive-by trip."""
+        c = self.state.latest.get(trip.route)
+        if c and c.when.date() == now.date():
+            return c.normal_s
+        if trip.arrive_by:
+            at = now.replace(hour=trip.arrive_by.hour, minute=trip.arrive_by.minute) - timedelta(minutes=30)
+            learned = self.store.my_normal(at, trip.route)
+            if learned:
+                return learned
+        return self.store.last_typical(trip.route)
+
+    def trips_now(self, person: Person, now: datetime) -> list[Trip]:
+        """This person's trips being watched right now."""
+        if person.paused(now.date()):
+            return []
+        off = bool(self.day_off(now.date()))
+        return [t for t in person.trips if t.active(now, off, self.usual_s(t, now))]
+
+    def places_now(self, person: Person, now: datetime) -> list[str]:
+        """Route keys this person is watching right now."""
+        return list(dict.fromkeys(t.route for t in self.trips_now(person, now)))
+
+    def routes(self) -> list[str]:
+        """Every route anyone drives: each place, plus the drive home where a trip uses it."""
+        homes = {t.route for p in self.cfg.people for t in p.trips if t.direction == "home"}
+        out = []
+        for key in self.cfg.places:
+            out.append(key)
+            if f"{key}~home" in homes:
+                out.append(f"{key}~home")
+        return out
+
+    def leave_info(self, route: str, now: datetime, check: Check | None = None) -> list[dict]:
+        """For arrive-by trips on this route today: when to leave now vs usually."""
+        c = check or self.state.latest.get(route)
+        out = []
+        off = bool(self.day_off(now.date()))
+        for p in self.cfg.people:
+            if p.paused(now.date()):
+                continue
+            for t in p.trips:
+                if t.route != route or t.mode != "arrive" or not t.arrive_by or not t.runs_on(now.date(), off):
+                    continue
+                arrive = now.replace(hour=t.arrive_by.hour, minute=t.arrive_by.minute, second=0, microsecond=0)
+                usual = self.usual_s(t, now)
+                out.append({
+                    "person": p.name, "arrive_by": hhmm(t.arrive_by),
+                    "leave_by": hhmm(arrive - timedelta(seconds=c.best.travel_s)) if c else None,
+                    "usual_leave": hhmm(arrive - timedelta(seconds=usual)) if usual else None,
+                })
+        return out
+
+    # -------------------------------------------------------------- checking
     def check_place(self, key: str, now: datetime) -> Check | None:
-        if "home" not in self.coords or key not in self.coords:
+        place = key.split("~")[0]
+        if "home" not in self.coords or place not in self.coords:
             return None
+        origin, dest = self.coords["home"], self.coords[place]
+        if key.endswith("~home"):
+            origin, dest = dest, origin
         try:
-            routes = self.provider.routes(self.coords["home"], self.coords[key])
+            routes = self.provider.routes(origin, dest)
         except TomTomError as e:
             self.state.errors[key] = str(e)
             self.state.fail_streak += 1
@@ -142,9 +219,13 @@ class Engine:
 
     # ------------------------------------------------------------- messages
     def _name(self, key: str) -> str:
-        return self.cfg.places[key].name
+        place = self.cfg.places[key.split("~")[0]].name
+        return f"{place} → Home" if key.endswith("~home") else place
 
-    def _detail(self, c: Check) -> str:
+    def _my_leave(self, person: Person, c: Check, now: datetime) -> dict | None:
+        return next((x for x in self.leave_info(c.place, now, c) if x["person"] == person.name), None)
+
+    def _detail(self, c: Check, leave: dict | None = None) -> str:
         b = c.best
         lines = [f"{mins(b.travel_s)} min right now (normally {mins(c.normal_s)})."]
         if b.holdups:
@@ -155,16 +236,43 @@ class Engine:
         if others:
             o = min(others, key=lambda r: r.travel_s)
             lines.append(f"Other option: via {o.via}, {mins(o.travel_s)} min.")
-        lines.append(f"Leave about {c.excess_min} min earlier than usual.")
+        if leave and leave["leave_by"]:
+            usual = f" (usually {leave['usual_leave']})" if leave["usual_leave"] else ""
+            lines.append(f"Leave by {leave['leave_by']} to arrive by {leave['arrive_by']}{usual}.")
+        else:
+            lines.append(f"Leave about {c.excess_min} min earlier than usual.")
         return "\n".join(lines)
 
-    def _summary_line(self, c: Check) -> str:
+    def _summary_line(self, c: Check, leave: dict | None = None) -> str:
         b = c.best
+        when = f", leave by {leave['leave_by']}" if leave and leave["leave_by"] else ""
         if c.excess_min >= self.cfg.settings.alert_minutes:
             why = f" - {b.holdups[0].what} on {b.holdups[0].road}" if b.holdups else ""
-            return f"⚠️ {self._name(c.place)}: {mins(b.travel_s)} min (+{c.excess_min}){why}"
+            return f"⚠️ {self._name(c.place)}: {mins(b.travel_s)} min (+{c.excess_min}){why}{when}"
         tag = "normal" if c.excess_min <= 2 else f"+{c.excess_min}"
-        return f"✅ {self._name(c.place)}: {mins(b.travel_s)} min via {b.via} ({tag})"
+        return f"✅ {self._name(c.place)}: {mins(b.travel_s)} min via {b.via} ({tag}){when}"
+
+    def fahrenheit(self) -> bool:
+        s = self.cfg.settings
+        return s.holidays == "US" or (s.timezone.startswith("America/") and s.holidays != "CA")
+
+    def weather_line(self, person: Person, now: datetime) -> str | None:
+        """A short weather warning for the times this person is driving today, if any."""
+        if not (self.weather and self.cfg.settings.weather and "home" in self.coords):
+            return None
+        trips = self.trips_now(person, now)
+        if not trips:
+            return None
+        windows = [t.window(self.usual_s(t, now)) for t in trips]
+        start = min(w[0] for w in windows)
+        end = max(t.arrive_by or w[1] for t, w in zip(trips, windows))
+        lat, lon = self.coords["home"]
+        try:
+            text = self.weather.warning(lat, lon, self.cfg.settings.timezone, now, start, end, self.fahrenheit())
+        except Exception:  # weather is a nice-to-have; never let it stop alerts
+            log.exception("Weather lookup failed")
+            return None
+        return f"🌦 {text}" if text else None
 
     # ------------------------------------------------------------------ tick
     def tick(self, now: datetime):
@@ -174,14 +282,15 @@ class Engine:
     def _tick(self, now: datetime):
         today = now.date().isoformat()
         problems = self.resolve()
-        active = [p for p in self.cfg.people if self.places_now(p, now)]
+        watching = {p.name: self.places_now(p, now) for p in self.cfg.people}
+        active = [p for p in self.cfg.people if watching[p.name]]
         if problems and active:
             self._admin_once(today, "geocode", "Headsup can't find an address",
                              "\n".join(problems) + "\nFix it on the settings page (Places), or pin the exact spot with lat/lon.")
 
-        # Check every place someone active is watching.
+        # Check every route someone active is watching.
         checks: dict[str, Check] = {}
-        for key in sorted({k for p in active for k in self.places_now(p, now)}):
+        for key in sorted({k for p in active for k in watching[p.name]}):
             c = self._fresh(key, now)
             if c:
                 checks[key] = c
@@ -192,15 +301,18 @@ class Engine:
                              "\nYou won't get traffic alerts until this is fixed.")
 
         for person in active:
-            mine = [checks[k] for k in self.places_now(person, now) if k in checks]
+            mine = [checks[k] for k in watching[person.name] if k in checks]
             if not mine:
                 continue
             self._maybe_summary(person, mine, now, today)
             for c in mine:
-                self._maybe_alert(person, c, today)
+                self._maybe_alert(person, c, today, now)
 
         if now.hour == 0 and now.minute < 2:
             self.store.prune(today)
+
+    def _send(self, person: Person, title: str, body: str, priority: str, tags: list[str], kind: str):
+        self.notifier.send(person, title, body, priority, tags, kind=kind)
 
     def _maybe_summary(self, person: Person, mine: list[Check], now: datetime, today: str):
         """Send the morning summary once a day. Slow places it mentions count as already alerted."""
@@ -211,36 +323,47 @@ class Engine:
             return
         slow = [c for c in mine if c.excess_min >= self.cfg.settings.alert_minutes]
         self.store.put(key, True)
-        if person.summary == "only_if_slow" and not slow:
+        weather = self.weather_line(person, now)
+        if person.summary == "only_if_slow" and not slow and not weather:
             return
-        body = "\n".join(self._summary_line(c) for c in sorted(mine, key=lambda c: c.best.travel_s))
+        body = "\n".join(self._summary_line(c, self._my_leave(person, c, now))
+                         for c in sorted(mine, key=lambda c: c.best.travel_s))
         if slow:
             worst = max(slow, key=lambda c: c.excess_min)
-            body += f"\n\nIf you're going to {self._name(worst.place)}, leave about {worst.excess_min} min early."
+            leave = self._my_leave(person, worst, now)
+            if leave and leave["leave_by"]:
+                body += f"\n\nFor {self._name(worst.place)}, leave by {leave['leave_by']} to arrive by {leave['arrive_by']}."
+            else:
+                body += f"\n\nIf you're going to {self._name(worst.place)}, leave about {worst.excess_min} min early."
             title, prio, tags = "⚠️ Traffic this morning", "high", ["warning"]
         else:
             title, prio, tags = "Morning drive check: all clear", "low", ["car"]
-        self.notifier.send(person, title, body, prio, tags)
+        if weather:
+            body += f"\n{weather}"
+        self._send(person, title, body, prio, tags, "summary")
         for c in slow:
             self.store.put(f"day:{today}:alert:{person.name}:{c.place}", c.excess_min)
 
-    def _maybe_alert(self, person: Person, c: Check, today: str):
+    def _maybe_alert(self, person: Person, c: Check, today: str, now: datetime | None = None):
         s = self.cfg.settings
         key = f"day:{today}:alert:{person.name}:{c.place}"
         sent = self.store.get(key)
         ex = c.excess_min
         name = self._name(c.place)
+        leave = self._my_leave(person, c, now) if now else None
         # sent: None = nothing sent today, 0 = alerted earlier but it cleared, N = last alert was +N min
         if not sent:
             if ex >= s.alert_minutes:
-                self.notifier.send(person, f"⚠️ {name}: +{ex} min", self._detail(c), "high", ["warning"])
+                self._send(person, f"⚠️ {name}: +{ex} min", self._detail(c, leave), "high", ["warning"], "alert")
                 self.store.put(key, ex)
         elif ex >= sent + s.worse_minutes:
-            self.notifier.send(person, f"🔺 {name}: getting worse, +{ex} min", self._detail(c), "high", ["warning"])
+            self._send(person, f"🔺 {name}: getting worse, +{ex} min", self._detail(c, leave), "high", ["warning"], "alert")
             self.store.put(key, ex)
         elif ex <= s.clear_minutes:
-            self.notifier.send(person, f"✅ {name}: cleared up",
-                               f"Back to about normal: {mins(c.best.travel_s)} min via {c.best.via}.", "low", ["car"])
+            back = f"Back to about normal: {mins(c.best.travel_s)} min via {c.best.via}."
+            if leave and leave["leave_by"]:
+                back += f" Leave by {leave['leave_by']}."
+            self._send(person, f"✅ {name}: cleared up", back, "low", ["car"], "alert")
             self.store.put(key, 0)
 
     def _admin_once(self, today: str, what: str, title: str, body: str):
@@ -250,4 +373,4 @@ class Engine:
         self.store.put(key, True)
         for p in self.cfg.people:
             if p.admin:
-                self.notifier.send(p, title, body, "default", ["rotating_light"])
+                self._send(p, title, body, "default", ["rotating_light"], "admin")

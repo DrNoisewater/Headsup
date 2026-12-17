@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tomllib
 from dataclasses import dataclass, field
-from datetime import time
+from datetime import date, time
 from pathlib import Path
 
 DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -26,14 +26,42 @@ class Place:
 
 @dataclass
 class Trip:
-    """A place someone drives to, on which days, and when to watch the traffic."""
+    """A drive someone makes: where, which days (or one date), and either the time they
+    need to arrive by (Headsup works out when to watch) or a fixed watch window."""
     place: str
     days: set[int]
-    start: time
-    end: time
+    start: time = time(7, 0)        # watch window (mode "window")
+    end: time = time(9, 30)
+    mode: str = "window"            # "arrive" | "window"
+    arrive_by: time | None = None   # mode "arrive"
+    lead: int = 60                  # mode "arrive": start watching this many minutes before the usual leave time
+    direction: str = "to"           # "to" the place, or "home" from it
+    date: date | None = None        # one-off trip on this date only
 
-    def active(self, weekday: int, now: time) -> bool:
-        return weekday in self.days and self.start <= now < self.end
+    @property
+    def route(self) -> str:
+        return self.place if self.direction == "to" else f"{self.place}~home"
+
+    def runs_on(self, day: date, day_off: bool) -> bool:
+        """One-off trips run on their date (even on days off); weekly ones on their days unless it's a day off."""
+        if self.date:
+            return day == self.date
+        return not day_off and day.weekday() in self.days
+
+    def window(self, usual_s: int | None) -> tuple[time, time]:
+        """When to watch. Arrive-by trips: from `lead` min before the usual leave time to 10 min after it."""
+        if self.mode != "arrive" or not self.arrive_by:
+            return self.start, self.end
+        leave = self.arrive_by.hour * 60 + self.arrive_by.minute - round((usual_s or 1800) / 60)
+        clamp = lambda m: max(0, min(23 * 60 + 59, m))
+        a, b = clamp(leave - self.lead), clamp(leave + 10)
+        return time(a // 60, a % 60), time(b // 60, b % 60)
+
+    def active(self, now, day_off: bool = False, usual_s: int | None = None) -> bool:
+        if not self.runs_on(now.date(), day_off):
+            return False
+        a, b = self.window(usual_s)
+        return a <= now.time() < b
 
 
 @dataclass
@@ -45,6 +73,10 @@ class Person:
     ntfy_topic: str = ""
     email: str = ""
     admin: bool = False
+    paused_until: date | None = None
+
+    def paused(self, day: date) -> bool:
+        return bool(self.paused_until) and day <= self.paused_until
 
     @property
     def places(self) -> list[str]:
@@ -60,6 +92,9 @@ class Settings:
     clear_minutes: int = 3
     status_port: int = 8080
     data_dir: str = "/data"
+    holidays: str = ""             # "", "US", "UK" or "CA": skip weekly trips on public holidays
+    days_off: list = field(default_factory=list)  # extra whole-household days off, "YYYY-MM-DD"
+    weather: bool = True           # add a weather line to summaries and alerts
 
 
 @dataclass
@@ -95,6 +130,13 @@ def _time(value: str, what: str) -> time:
         return time(int(h), int(m))
     except Exception:
         raise ConfigError(f"{what} must look like \"07:30\", got {value!r}") from None
+
+
+def _date(value, what: str) -> date:
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError:
+        raise ConfigError(f"{what} must look like \"2026-12-24\", got {value!r}") from None
 
 
 def _days(values) -> set[int]:
@@ -187,6 +229,12 @@ def parse(raw: dict) -> Config:
     for name, lo, hi in (("poll_minutes", 1, 60), ("alert_minutes", 1, 120),
                          ("worse_minutes", 1, 120), ("clear_minutes", 0, 60), ("status_port", 1, 65535)):
         _int(s, name, lo, hi, getattr(Settings, name))
+    if settings.holidays not in ("", "US", "UK", "CA"):
+        raise ConfigError("holidays must be US, UK, CA or empty")
+    if not isinstance(settings.days_off, list):
+        raise ConfigError("days_off must be a list of dates")
+    settings.days_off = [_date(d, "A day off").isoformat() for d in settings.days_off]
+    settings.weather = bool(settings.weather)
     try:
         from zoneinfo import ZoneInfo
         ZoneInfo(settings.timezone)
@@ -218,13 +266,29 @@ def parse(raw: dict) -> Config:
             where = t.get("place")
             if where not in places:
                 raise ConfigError(f"{name}: a trip goes to an unknown place {where!r}")
-            label = f"{name}'s trip to {places[where].name}"
-            trip = Trip(place=where, days=_days(t.get("days")) if t.get("days") not in ([], None) else set(),
-                        start=_time(t.get("from", ""), f"{label}: from"), end=_time(t.get("until", ""), f"{label}: until"))
-            if not trip.days:
+            direction = t.get("direction", "to")
+            if direction not in ("to", "home"):
+                raise ConfigError(f"{name}: trip direction must be to or home")
+            label = f"{name}'s trip " + (f"to {places[where].name}" if direction == "to" else f"home from {places[where].name}")
+            mode = t.get("mode") or ("arrive" if t.get("arrive_by") else "window")
+            if mode not in ("arrive", "window"):
+                raise ConfigError(f"{label}: mode must be arrive or window")
+            trip = Trip(place=where, direction=direction, mode=mode,
+                        days=_days(t.get("days")) if t.get("days") not in ([], None) else set())
+            if t.get("date"):
+                trip.date = _date(t["date"], f"{label}: date")
+            elif not trip.days:
                 raise ConfigError(f"{label}: pick at least one day")
-            if trip.start >= trip.end:
-                raise ConfigError(f"{label}: 'from' must be before 'until'")
+            if mode == "arrive":
+                trip.arrive_by = _time(t.get("arrive_by", ""), f"{label}: arrive by")
+                trip.lead = t.get("lead", 60)
+                if isinstance(trip.lead, bool) or not isinstance(trip.lead, int) or not 15 <= trip.lead <= 180:
+                    raise ConfigError(f"{label}: start watching 15 to 180 minutes before you leave")
+            else:
+                trip.start = _time(t.get("from", ""), f"{label}: from")
+                trip.end = _time(t.get("until", ""), f"{label}: until")
+                if trip.start >= trip.end:
+                    raise ConfigError(f"{label}: 'from' must be before 'until'")
             trips.append(trip)
         if not trips:
             raise ConfigError(f"{name}: add at least one trip (a place, days and times)")
@@ -239,6 +303,7 @@ def parse(raw: dict) -> Config:
             ntfy_topic=p.get("ntfy_topic", ""),
             email=p.get("email", ""),
             admin=bool(p.get("admin", False)),
+            paused_until=_date(p["paused_until"], f"{name} paused until") if p.get("paused_until") else None,
         )
         if not person.ntfy_topic and not person.email:
             raise ConfigError(f"{name}: needs an ntfy_topic or an email to send alerts to")

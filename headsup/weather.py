@@ -1,0 +1,178 @@
+"""Open-Meteo forecast helper (no API key, standard library only)."""
+import json
+import logging
+import threading
+import time as _time
+import urllib.parse
+import urllib.request
+from datetime import time
+
+log = logging.getLogger("headsup.weather")
+
+URL = "https://api.open-meteo.com/v1/forecast"
+CACHE_SECONDS = 60 * 60
+LIKELY_PCT = 40
+
+# WMO code -> (icon, text)
+_TEXT = {
+    0: ("clear", "Clear"), 1: ("cloud", "Partly cloudy"), 2: ("cloud", "Partly cloudy"),
+    3: ("cloud", "Cloudy"), 45: ("fog", "Fog"), 48: ("fog", "Freezing fog"),
+    51: ("rain", "Drizzle"), 53: ("rain", "Drizzle"), 55: ("rain", "Drizzle"),
+    56: ("ice", "Freezing drizzle"), 57: ("ice", "Freezing drizzle"),
+    61: ("rain", "Light rain"), 63: ("rain", "Rain"), 65: ("rain", "Heavy rain"),
+    66: ("ice", "Freezing rain"), 67: ("ice", "Freezing rain"),
+    71: ("snow", "Light snow"), 73: ("snow", "Snow"), 75: ("snow", "Heavy snow"),
+    77: ("snow", "Snow grains"),
+    80: ("rain", "Showers"), 81: ("rain", "Showers"), 82: ("rain", "Heavy showers"),
+    85: ("snow", "Snow showers"), 86: ("snow", "Snow showers"),
+    95: ("storm", "Thunderstorm"), 96: ("storm", "Thunderstorm"), 99: ("storm", "Thunderstorm"),
+}
+
+
+def describe(code):
+    return _TEXT.get(code, ("cloud", "Cloudy"))
+
+
+def _fmt_hour(h):
+    return "%d%s" % (h % 12 or 12, "am" if h < 12 else "pm")
+
+
+def _fmt_span(first, last):
+    if first == last:
+        return "around " + _fmt_hour(first)
+    a, b = _fmt_hour(first), _fmt_hour(last)
+    if a[-2:] == b[-2:]:
+        a = a[:-2]
+    return "%s\u2013%s" % (a, b)
+
+
+def _category(code, snowfall, precip):
+    """Severity: 5 storm, 4 ice, 3 snow, 2 heavy rain, 1 fog, 0 none."""
+    if code in (95, 96, 97, 98, 99):
+        return 5
+    if code in (56, 57, 66, 67):
+        return 4
+    if code in (71, 72, 73, 74, 75, 76, 77, 85, 86) or (snowfall or 0) > 0:
+        return 3
+    if code in (65, 82) or (precip or 0) >= 4:
+        return 2
+    if code in (45, 48):
+        return 1
+    return 0
+
+
+class Weather:
+    def __init__(self, timeout=10, fetch=None):
+        self.timeout = timeout
+        self._fetch = fetch or self._http_get
+        self._cache = {}
+        self._lock = threading.Lock()
+        self._warned = False
+
+    def _http_get(self, url):
+        req = urllib.request.Request(url, headers={"User-Agent": "Headsup"})
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _data(self, lat, lon, tz, fahrenheit):
+        key = (round(lat, 2), round(lon, 2), tz, bool(fahrenheit))
+        with self._lock:
+            hit = self._cache.get(key)
+            if hit and _time.monotonic() - hit[0] < CACHE_SECONDS:
+                return hit[1]
+            query = urllib.parse.urlencode({
+                "latitude": key[0], "longitude": key[1],
+                "hourly": "weather_code,temperature_2m,precipitation_probability,snowfall,precipitation",
+                "timezone": tz, "forecast_days": 2,
+                "temperature_unit": "fahrenheit" if fahrenheit else "celsius",
+            })
+            try:
+                hourly = self._fetch(URL + "?" + query)["hourly"]
+                data = {k: hourly[k] for k in hourly}
+                data["time"]  # must exist
+            except Exception as exc:  # network, JSON, shape: never raise
+                if not self._warned:
+                    self._warned = True
+                    log.warning("Weather lookup failed: %s", exc)
+                return None
+            self._cache[key] = (_time.monotonic(), data)
+            return data
+
+    @staticmethod
+    def _hours(data, day):
+        """Yield (hour, index) for the given date."""
+        prefix = day.isoformat() + "T"
+        for i, t in enumerate(data["time"]):
+            if t.startswith(prefix):
+                yield int(t[11:13]), i
+
+    @staticmethod
+    def _get(data, name, i):
+        try:
+            return data[name][i]
+        except (KeyError, IndexError, TypeError):
+            return None
+
+    def _warning(self, data, now, start, end):
+        found = {}  # category -> list of (hour, probability)
+        for h, i in self._hours(data, now.date()):
+            if not (start.hour <= h <= end.hour):
+                continue
+            cat = _category(self._get(data, "weather_code", i),
+                            self._get(data, "snowfall", i),
+                            self._get(data, "precipitation", i))
+            if cat:
+                found.setdefault(cat, []).append(
+                    (h, self._get(data, "precipitation_probability", i) or 0))
+        if not found:
+            return None
+        cat = max(found)
+        hrs = found[cat]
+        first, last = hrs[0][0], hrs[-1][0]
+        span = _fmt_span(first, last)
+        likely = max(p for _, p in hrs) >= LIKELY_PCT
+        word = "likely" if likely else "possible"
+        if cat == 5:
+            return "Thunderstorms " + span
+        if cat == 4:
+            return "Freezing rain %s %s" % (word, span)
+        if cat == 3:
+            return "Snow %s %s" % (word, span)
+        if cat == 2:
+            return "Heavy rain %s %s" % (word, span)
+        return ("Fog early, " if first < 9 and first != last else "Fog ") + span
+
+    def warning(self, lat, lon, tz, now, start, end, fahrenheit):
+        data = self._data(lat, lon, tz, fahrenheit)
+        if data is None:
+            return None
+        try:
+            return self._warning(data, now, start, end)
+        except Exception as exc:
+            log.warning("Weather parse failed: %s", exc)
+            return None
+
+    def today(self, lat, lon, tz, now, fahrenheit):
+        data = self._data(lat, lon, tz, fahrenheit)
+        if data is None:
+            return None
+        try:
+            hours = dict(self._hours(data, now.date()))
+            temps = [data["temperature_2m"][i] for i in hours.values()
+                     if data["temperature_2m"][i] is not None]
+            i = hours[now.hour]
+            icon, text = describe(data["weather_code"][i])
+            start = time(max(now.hour, 5))
+            alert = None
+            if start.hour <= 22:
+                alert = self._warning(data, now, start, time(22))
+            return {
+                "icon": icon, "text": text,
+                "temp": round(data["temperature_2m"][i]),
+                "unit": "\u00b0F" if fahrenheit else "\u00b0C",
+                "high": round(max(temps)), "low": round(min(temps)),
+                "alert": alert,
+            }
+        except Exception as exc:
+            log.warning("Weather parse failed: %s", exc)
+            return None

@@ -1,0 +1,21 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+      - name: Check the settings page script parses
+        run: node -e "const s=require('fs').readFileSync('headsup/web/index.html','utf8');new Function(s.match(/<script>([\s\S]*)<\/script>/)[1])"
+      - name: Build the Docker image
+        run: docker build -t headsup-test .
