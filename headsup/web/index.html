@@ -20,6 +20,7 @@ button{cursor:pointer}
 svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
 .brand{font-weight:700;font-size:18px;letter-spacing:-.01em}
+.ver{font-size:12px;font-weight:600;color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin-left:8px}.ver:empty{display:none}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--mute);transition:background .3s}
 .dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
 .spacer{flex:1}
@@ -204,7 +205,7 @@ nav.tabs button[aria-current=page] svg{color:var(--accent)}
 </style>
 </head>
 <body>
-<header class="top"><span class="brand">Headsup</span><span id="sdot" class="dot" role="img" aria-label="Status unknown"></span><span class="spacer"></span><button id="logout" class="btn sm ghost" hidden></button></header>
+<header class="top"><span class="brand">Headsup</span><span id="ver" class="ver"></span><span id="sdot" class="dot" role="img" aria-label="Status unknown"></span><span class="spacer"></span><button id="logout" class="btn sm ghost" hidden></button></header>
 <div class="shell"><nav class="tabs" id="tabs" aria-label="Sections"></nav><main id="main" tabindex="-1"></main></div>
 <div class="savebar" id="savebar" role="region" aria-label="Unsaved changes"></div>
 <div id="toasts" aria-live="polite" role="status"></div>
@@ -490,6 +491,7 @@ async function loadStatus() {
 function updateDot() {
   const dot = $("#sdot"); let c = "", t = "Needs setup";
   const d = S.status;
+  $("#ver").textContent = d && d.version ? "v" + d.version : "";
   if (S.statusErr) { c = "bad"; t = "Can't read status"; }
   else if (d && !d.config_error) {
     const rows = d.places || [];
