@@ -200,3 +200,92 @@ class ParseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+TRIPS = """
+[tomtom]
+api_key = "test"
+[settings]
+data_dir = "{data}"
+[home]
+lat = 39.0
+lon = -84.1
+[places.mason]
+name = "Mason"
+lat = 39.3
+lon = -84.3
+[places.milford]
+name = "Milford"
+lat = 39.2
+lon = -84.2
+[[people]]
+name = "Me"
+ntfy_topic = "me"
+trips = [
+  {{ place = "mason", days = ["mon", "tue", "wed", "thu", "fri"], from = "07:00", until = "08:00" }},
+  {{ place = "milford", days = ["sat"], from = "16:00", until = "17:00" }},
+]
+"""
+
+
+class TripTest(unittest.TestCase):
+    """Each person picks, per place, the days and the times to watch."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "config.toml"
+        self.path.write_text(TRIPS.format(data=self.tmp.name))
+        self.tt, self.n = FakeTomTom(), FakeNotifier()
+        self.e = Engine(load(self.path), self.tt, self.n, Store(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_day(self, day, start, end):
+        t = datetime.fromisoformat(f"{day}T{start}").replace(tzinfo=TZ)
+        while t < datetime.fromisoformat(f"{day}T{end}").replace(tzinfo=TZ):
+            self.e.tick(t)
+            t += timedelta(minutes=1)
+
+    def test_each_trip_has_its_own_days_and_times(self):
+        self.run_day("2026-12-17", "06:00", "18:00")  # Thursday
+        self.assertEqual(set(self.tt.asked), {"mason"})
+        self.assertEqual(self.tt.calls, 12)  # 07:00-08:00 every 5 min
+        self.tt.asked.clear()
+        self.run_day("2026-12-19", "06:00", "18:00")  # Saturday
+        self.assertEqual(set(self.tt.asked), {"milford"})
+
+    def test_old_config_becomes_trips(self):
+        p = Path(self.tmp.name) / "old.toml"
+        p.write_text(CONFIG.format(data=self.tmp.name))
+        wife = load(p).people[1]
+        self.assertEqual([(t.place, sorted(t.days)) for t in wife.trips],
+                         [("beechmont", list(range(7))), ("milford", [6])])  # Milford was Sunday-only
+
+    def test_settings_page_round_trip(self):
+        from headsup import configio
+        import tomllib
+        raw = tomllib.loads(self.path.read_text())
+        ui, _ = configio.to_ui(raw)
+        self.assertEqual(ui["people"][0]["trips"][1], {"place": "milford", "days": ["sat"], "from": "16:00", "until": "17:00"})
+        ui["people"][0]["trips"][1]["days"] = ["sat", "sun"]
+        new = configio.from_ui(ui, raw)
+        text = configio.dump(new)
+        self.assertIn('{ place = "milford", days = ["sat", "sun"], from = "16:00", until = "17:00" }', text)
+        self.assertEqual(sorted(load_text(text, self.tmp.name).people[0].trips[1].days), [5, 6])
+
+    def test_bad_trip_rejected(self):
+        from headsup import configio
+        import tomllib
+        from headsup.config import ConfigError
+        raw = tomllib.loads(self.path.read_text())
+        ui, _ = configio.to_ui(raw)
+        ui["people"][0]["trips"][0]["until"] = "06:00"
+        with self.assertRaisesRegex(ConfigError, "'from' must be before 'until'"):
+            configio.from_ui(ui, raw)
+
+
+def load_text(text, folder):
+    p = Path(folder) / "roundtrip.toml"
+    p.write_text(text)
+    return load(p)

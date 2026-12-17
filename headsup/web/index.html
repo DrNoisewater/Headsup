@@ -33,7 +33,7 @@ h2{font-size:16px;margin:0 0 4px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:18px;margin-bottom:14px}
 .card.center{max-width:400px;margin:40px auto}
 .muted{color:var(--mute)}.small{font-size:13px}
-.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}.row>.field{flex:1;min-width:140px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}.row>.field{flex:1 1 220px;min-width:140px}
 .field{margin:12px 0}
 .field>label,.lbl{display:block;font-weight:600;font-size:13px;margin-bottom:5px}
 input[type=text],input[type=password],input[type=time],input[type=email],input[type=url]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);transition:border-color .15s,box-shadow .15s;min-height:42px}
@@ -53,7 +53,7 @@ input:disabled{opacity:.5}
 .chip{padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--panel2);color:var(--mute);font-size:13.5px;transition:all .15s}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-t)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
-.seg button{border:0;background:var(--panel2);padding:8px 12px;color:var(--mute)}
+.seg button{border:0;background:var(--panel2);padding:8px 12px;white-space:nowrap;color:var(--mute)}
 .seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-t)}
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .stepper button{width:42px;height:42px;border:0;background:var(--panel2);font-size:20px}
@@ -101,6 +101,36 @@ details.dis{margin-top:12px}details.dis summary{cursor:pointer;color:var(--accen
 table.bk{width:100%;border-collapse:collapse}table.bk td{padding:8px 4px;border-bottom:1px solid var(--line)}
 dl.info{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}dl.info dt{color:var(--mute)}dl.info dd{margin:0;word-break:break-all}
 .sum{font-size:13px;color:var(--mute)}
+.trip{border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0;background:var(--panel2);transition:box-shadow .2s}
+.trip.hl{box-shadow:0 0 0 2px var(--accent)}
+.trip .tr{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
+.trip select{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:40px;max-width:100%}
+.trip .tl{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:2px}
+.trip input[type=time]{width:auto;min-width:110px}
+.dchips{display:flex;gap:4px}
+.dchips button{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--mute);font-size:12.5px;padding:0;transition:all .15s}
+.dchips button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-t)}
+.presets{font-size:12.5px;display:flex;gap:4px;align-items:center;color:var(--mute);flex-wrap:wrap;margin-top:6px}
+.linkbtn{background:none;border:0;color:var(--accent);padding:2px 4px;font-size:inherit;text-decoration:underline}
+.warn-txt{color:var(--warn);font-size:12.5px;margin-top:4px}.warn-txt:empty{display:none}
+.week{display:grid;grid-template-columns:34px repeat(7,minmax(0,1fr));gap:0 3px;margin:8px 0 4px;font-size:12px}
+.week .wh{text-align:center;color:var(--mute);padding-bottom:3px}
+.wax{position:relative;color:var(--mute)}.wax span{position:absolute;right:4px;transform:translateY(-50%);font-size:11px}
+.wcol{position:relative;border-radius:6px;background-color:var(--bg);border:1px solid var(--line)}
+.wbar{position:absolute;box-sizing:border-box;overflow:hidden;border:0;border-left:3px solid var(--c);border-radius:5px;background:color-mix(in srgb,var(--c) 30%,var(--panel));color:var(--text);padding:1px 3px;text-align:left;font-size:11px;line-height:1.2;min-width:0}
+.wbar span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--muted,var(--mute));margin:14px 0 8px}
+.legend span,.pdot{display:inline-flex;align-items:center;gap:6px}
+.pdot::before,.legend span::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.pdot{padding:5px 11px;border-radius:99px;border:1px solid var(--line);background:var(--panel2);font-size:13px;color:var(--text)}
+.who{border:1px solid transparent;border-radius:10px;padding:8px;margin-top:12px}
+.who.empty{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,transparent)}
+.who select{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:38px}
+.estimate{margin-top:4px;font-size:13.5px}.estimate.warn{color:var(--warn)}
+.sum{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.collapsible .head>span{overflow:hidden}
+.toast .act{margin-left:10px;background:none;border:0;color:var(--accent);text-decoration:underline;padding:0}
+@media(max-width:759px){.wbar span{display:none}.wbar{padding:0}.week{grid-template-columns:28px repeat(7,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -158,7 +188,11 @@ async function api(path, method, body) {
   return { ok: r.ok, status: r.status, data: data || {} };
 }
 const post = (p, b) => api(p, "POST", b === undefined ? {} : b);
-function toast(msg, kind, ms) { const t = h("div", { class: "toast " + (kind || "") }, msg); $("#toasts").append(t); setTimeout(() => t.remove(), ms || 5000); }
+function toast(msg, kind, ms, action) {
+  const t = h("div", { class: "toast " + (kind || "") }, msg);
+  if (action) t.append(h("button", { class: "act", onclick: () => { t.remove(); action.fn(); } }, action.label));
+  $("#toasts").append(t); setTimeout(() => t.remove(), ms || 5000);
+}
 
 function confirmBox(title, text, okLabel, danger) {
   return new Promise(res => {
@@ -186,13 +220,28 @@ function textIn(obj, key, o) {
 }
 function numIn(obj, key) { return h("input", { type: "text", inputmode: "decimal", value: obj[key] == null ? "" : obj[key], placeholder: "optional", oninput: e => { const v = e.target.value.trim(); obj[key] = v === "" ? null : (isNaN(Number(v)) ? v : Number(v)); changed(); } }); }
 function toggle(label, on, fn) { return h("label", { class: "switch" }, h("button", { type: "button", role: "switch", "aria-checked": String(!!on), "aria-label": label, onclick: () => fn(!on) }), h("span", {}, label)); }
-function chipsDays(obj, key, onchange) {
-  const wrap = h("div", { class: "chips", role: "group", "aria-label": "Days" });
-  const paint = () => wrap.replaceChildren(...DAYS.map(([d, l]) => h("button", { type: "button", class: "chip", "aria-pressed": String((obj[key] || []).includes(d)), onclick: () => { const a = new Set(obj[key] || []); a.has(d) ? a.delete(d) : a.add(d); obj[key] = ALLDAYS.filter(x => a.has(x)); paint(); changed(); onchange && onchange(); } }, l)));
-  paint();
-  const q = (t, ds) => h("button", { type: "button", class: "btn sm ghost", onclick: () => { obj[key] = ds.slice(); paint(); changed(); onchange && onchange(); } }, t);
-  return h("div", {}, wrap, h("div", { class: "inline", style: "margin-top:6px" }, q("Every day", ALLDAYS), q("Weekdays", ["mon", "tue", "wed", "thu", "fri"])));
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"], WEEKEND = ["sat", "sun"];
+const DLET = ["M", "T", "W", "T", "F", "S", "S"], DFULL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+function placeColor(key) { let x = 7; for (const c of String(key)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${(x * 137) % 360} 62% 50%)`; }
+const placeOf = key => S.draft.places.find(x => x.key === key);
+const pname = key => { const pl = placeOf(key); return (pl && pl.name.trim()) || "New place"; };
+const tmin = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ""); return m ? +m[1] * 60 + +m[2] : null; };
+function daysText(days) {
+  const ix = DAYS.map((d, i) => (days || []).includes(d[0]) ? i : -1).filter(i => i >= 0);
+  if (!ix.length) return "No days"; if (ix.length === 7) return "Every day";
+  const runs = []; ix.forEach(i => { const r = runs[runs.length - 1]; if (r && r[1] === i - 1) r[1] = i; else runs.push([i, i]); });
+  return runs.map(([a, b]) => a === b ? DAYS[a][1] : DAYS[a][1] + "–" + DAYS[b][1]).join(", ");
 }
+const tripText = t => `${pname(t.place)} ${daysText(t.days)} ${t.from}–${t.until}`;
+function tripOk(t) { return !!placeOf(t.place) && t.days.length > 0 && TIME.test(t.from) && TIME.test(t.until) && t.from < t.until; }
+function defaultTrip(p, placeKey) { const last = p.trips[p.trips.length - 1]; return { place: placeKey, days: last ? last.days.slice() : WEEKDAYS.slice(), from: last ? last.from : "07:00", until: last ? last.until : "09:30" }; }
+function dayChips(t, onchange) {
+  const wrap = h("div", { class: "dchips", role: "group", "aria-label": "Days" });
+  const paint = () => wrap.replaceChildren(...DAYS.map(([d], i) => h("button", { type: "button", "aria-pressed": String(t.days.includes(d)), "aria-label": DFULL[i], title: DFULL[i], onclick: () => { const a = new Set(t.days); a.has(d) ? a.delete(d) : a.add(d); t.days = ALLDAYS.filter(x => a.has(x)); paint(); onchange(); } }, DLET[i])));
+  paint();
+  return { el: wrap, paint };
+}
+
 function secretField(label, obj, key, secretKey, o) {
   o = o || {}; const id = nid(), saved = !!S.secrets[secretKey];
   const box = h("div", { class: "field" });
@@ -240,9 +289,13 @@ function validate() {
   d.people.forEach((p, i) => {
     const k = "person." + i + ".", nm = p.name.trim().toLowerCase();
     if (!nm) e[k + "name"] = "Enter a name"; else if (seen.has(nm)) e[k + "name"] = "Another person already has this name"; seen.add(nm);
-    if (!p.places.length) e[k + "places"] = "Pick at least one place";
-    if (!TIME.test(p.watch_from)) e[k + "from"] = "Enter a time"; if (!TIME.test(p.watch_until)) e[k + "until"] = "Enter a time";
-    if (TIME.test(p.watch_from) && TIME.test(p.watch_until) && p.watch_from >= p.watch_until) e[k + "until"] = "Must be after the start time";
+    if (!p.trips.length) e[k + "trips"] = "Add at least one trip so Headsup knows when to watch";
+    p.trips.forEach((t, j) => {
+      let m = "";
+      if (!placeOf(t.place)) m = "Choose a place"; else if (!t.days.length) m = "Pick at least one day";
+      else if (!TIME.test(t.from) || !TIME.test(t.until)) m = "Enter both times"; else if (t.from >= t.until) m = "Until must be later than From";
+      if (m) e[k + "trip." + j] = m;
+    });
     if (p.summary !== "off" && !TIME.test(p.summary_at)) e[k + "sum"] = "Enter a time";
     if (!p.ntfy_topic.trim() && !p.email.trim()) e[k + "contact"] = "Add a phone alert topic or an email so they can be notified";
     if (p.email.trim() && !/^[^@\s]+@[^@\s]+$/.test(p.email.trim())) e[k + "email"] = "That doesn't look like an email address";
@@ -258,7 +311,7 @@ function geo(e, k, o) {
 const isDirty = () => !!S.draft && JSON.stringify(S.draft) !== JSON.stringify(S.original);
 
 /* ---------- change tracking + save bar ---------- */
-function changed() { refreshErrs(); updateBar(); }
+function changed() { refreshErrs(); updateBar(); updateEstimate(); }
 function refreshErrs() {
   errs = validate();
   document.querySelectorAll("[data-err]").forEach(el => { const m = errs[el.getAttribute("data-err")] || ""; if (el.textContent !== m) el.textContent = m; });
@@ -309,8 +362,7 @@ async function loadConfig() {
   const r = await api("/api/config");
   if (!r.ok) return false;
   const d = r.data; S.draft = clone(d.config); S.revision = d.revision; S.secrets = d.secrets || {}; S.labels = d.labels || {}; S.info = d.info || {}; S.timezones = d.timezones || [];
-  S.draft.people.forEach(p => { p.admin = !!p.admin; p.days = p.days && p.days.length ? p.days : ALLDAYS.slice(); });
-  S.draft.places.forEach(p => { p.days = p.days && p.days.length ? p.days : ALLDAYS.slice(); });
+  S.draft.people.forEach(p => { p.admin = !!p.admin; p.trips = (p.trips || []).map(t => ({ place: t.place, days: t.days || [], from: t.from || "", until: t.until || "" })); });
   S.original = clone(S.draft);
   return true;
 }
@@ -348,7 +400,7 @@ function render() {
     main.replaceChildren(h("h1", {}, TABS.find(x => x[0] === S.tab)[1]),
       S.info && !S.info.writable && h("div", { class: "banner bad", role: "alert" }, h("b", {}, "Settings can't be saved. "), S.info.writable_hint || "The config file is read-only."), t());
   }
-  refreshErrs(); updateBar();
+  refreshErrs(); updateBar(); updateEstimate();
 }
 async function go(tab) {
   S.tab = tab; render(); window.scrollTo(0, 0);
@@ -415,11 +467,6 @@ function placeCard(r, alertMin) {
 }
 
 /* ---------- People tab ---------- */
-function daySummary(days) {
-  const a = days || []; if (!a.length || a.length === 7) return "Every day";
-  if (a.join() === "mon,tue,wed,thu,fri") return "Mon–Fri";
-  return DAYS.filter(d => a.includes(d[0])).map(d => d[1]).join(", ");
-}
 function collapsible(id, headKids, bodyKids) {
   const c = h("div", { class: "card collapsible" + (S.open[id] ? " open" : "") });
   const chev = icon("chev"); chev.setAttribute("class", "i chev");
@@ -431,30 +478,95 @@ function tabPeople() {
   if (!d.places.length) out.push(h("div", { class: "banner warn" }, "Add at least one place first (Places tab) so people can be alerted about it."));
   d.people.forEach((p, i) => out.push(personCard(p, i)));
   if (!d.people.length) out.push(h("div", { class: "card muted" }, "No one is set up yet."));
-  out.push(h("button", { class: "btn primary", onclick: () => { d.people.push({ name: "", places: d.places.map(x => x.key), days: ALLDAYS.slice(), watch_from: "07:00", watch_until: "09:30", summary_at: "07:30", summary: "always", ntfy_topic: randTopic(), email: "", admin: false }); S.open["person" + (d.people.length - 1)] = true; render(); } }, icon("plus"), "Add person"));
+  out.push(h("button", { class: "btn primary", onclick: () => { const np = { name: "", trips: [], summary_at: "07:30", summary: "always", ntfy_topic: randTopic(), email: "", admin: false }; if (d.places.length) np.trips.push(defaultTrip(np, d.places[0].key)); d.people.push(np); S.open["person" + (d.people.length - 1)] = true; render(); } }, icon("plus"), "Add person"));
   return h("div", {}, out);
+}
+function weekView(p, onPick) {
+  const valid = p.trips.map((t, j) => ({ t, j })).filter(x => tripOk(x.t));
+  if (!valid.length) return h("div", { class: "hint" }, "Add a trip below to see the week at a glance.");
+  let lo = Math.min(...valid.map(x => tmin(x.t.from))), hi = Math.max(...valid.map(x => tmin(x.t.until)));
+  lo = Math.max(0, Math.floor(lo / 60) * 60 - 60); hi = Math.min(1440, Math.ceil(hi / 60) * 60 + 60);
+  while (hi - lo < 240) { if (hi < 1440) hi += 60; else if (lo > 0) lo -= 60; else break; }
+  const PPM = 0.5, H = (hi - lo) * PPM, step = (hi - lo) / 60 > 12 ? 2 : 1;
+  const hh = m => String(Math.floor(m / 60)).padStart(2, "0") + ":00";
+  const w = h("div", { class: "week", role: "group", "aria-label": "Week at a glance" }, h("div"), DAYS.map(d => h("div", { class: "wh" }, d[1])));
+  const ax = h("div", { class: "wax", style: `height:${H}px` });
+  for (let m = lo; m <= hi; m += 60 * step) ax.append(h("span", { style: `top:${(m - lo) * PPM}px` }, hh(m)));
+  w.append(ax);
+  DAYS.forEach(([d, dl]) => {
+    const col = h("div", { class: "wcol", style: `height:${H}px;background-image:linear-gradient(var(--line) 1px,transparent 1px);background-size:100% ${60 * PPM}px` });
+    const items = valid.filter(x => x.t.days.includes(d)).sort((a, b) => tmin(a.t.from) - tmin(b.t.from)), ends = [];
+    items.forEach(x => { let l = ends.findIndex(e => e <= tmin(x.t.from)); if (l < 0) { l = ends.length; ends.push(0); } ends[l] = tmin(x.t.until); x.lane = l; });
+    items.forEach(x => {
+      const n = ends.length, a = tmin(x.t.from), b = tmin(x.t.until), tip = `${pname(x.t.place)} · ${dl} ${x.t.from}–${x.t.until}`;
+      col.append(h("button", { type: "button", class: "wbar", title: tip, "aria-label": tip, style: `--c:${placeColor(x.t.place)};top:${(a - lo) * PPM}px;height:${Math.max(8, (b - a) * PPM - 1)}px;left:${x.lane / n * 100}%;width:${100 / n}%`, onclick: () => onPick(x.j) }, h("span", {}, pname(x.t.place))));
+    });
+    w.append(col);
+  });
+  const keys = [...new Set(valid.map(x => x.t.place))];
+  return h("div", {}, w, h("div", { class: "legend" }, keys.map(k => h("span", { style: `--c:${placeColor(k)}` }, pname(k)))));
+}
+function scheduleBlock(p, k, upd) {
+  const d = S.draft, weekHost = h("div"), rowsHost = h("div"), rows = [];
+  const warnFor = (t, j) => {
+    if (!tripOk(t)) return "";
+    const days = new Set();
+    p.trips.forEach((o, n) => { if (n !== j && o.place === t.place && tripOk(o) && o.from < t.until && t.from < o.until) o.days.forEach(x => t.days.includes(x) && days.add(x)); });
+    return days.size ? `Overlaps with another ${pname(t.place)} trip on ${DAYS.filter(x => days.has(x[0])).map(x => x[1]).join(", ")}` : "";
+  };
+  const refresh = () => {
+    weekHost.replaceChildren(weekView(p, j => { const r = rows[j]; if (!r) return; r.el.scrollIntoView({ block: "center", behavior: "smooth" }); r.el.classList.add("hl"); const f = r.el.querySelector("select"); f && f.focus({ preventScroll: true }); setTimeout(() => r.el.classList.remove("hl"), 1600); }));
+    rows.forEach((r, j) => { r.warn.textContent = warnFor(p.trips[j], j); });
+    upd();
+  };
+  const edited = () => { changed(); refresh(); };
+  const paint = () => {
+    rows.length = 0;
+    rowsHost.replaceChildren(...p.trips.map((t, j) => {
+      const sel = h("select", { "aria-label": "Place", onchange: e => { t.place = e.target.value; edited(); } },
+        !placeOf(t.place) && h("option", { value: t.place || "" }, "Choose a place…"), d.places.map(pl => h("option", { value: pl.key, selected: pl.key === t.place }, pl.name || "New place")));
+      sel.value = t.place;
+      const dc = dayChips(t, edited);
+      const tf = textIn(t, "from", { type: "time" }), tu = textIn(t, "until", { type: "time" });
+      tf.setAttribute("aria-label", "From"); tu.setAttribute("aria-label", "Until"); tf.addEventListener("input", refresh); tu.addEventListener("input", refresh);
+      const pre = (l, ds) => h("button", { type: "button", class: "linkbtn", onclick: () => { t.days = ds.slice(); dc.paint(); edited(); } }, l);
+      const warn = h("div", { class: "warn-txt" });
+      const el = h("div", { class: "trip" }, h("div", { class: "tr" },
+        h("label", { class: "tl" }, "Place", sel), h("div", { class: "tl" }, "Days", dc.el),
+        h("label", { class: "tl" }, "From", tf), h("label", { class: "tl" }, "Until", tu),
+        h("button", { type: "button", class: "btn sm ghost danger", "aria-label": "Delete this trip", title: "Delete this trip", onclick: () => { p.trips.splice(j, 1); paint(); changed(); } }, icon("trash"))),
+        h("div", { class: "presets" }, "Quick pick:", pre("Weekdays", WEEKDAYS), "·", pre("Weekends", WEEKEND), "·", pre("Every day", ALLDAYS)),
+        h("div", { class: "err", "data-err": k + "trip." + j }), warn);
+      rows.push({ el, warn }); return el;
+    }));
+    refresh();
+  };
+  paint();
+  const add = d.places.length
+    ? h("button", { type: "button", class: "btn sm", onclick: () => { const used = new Set(p.trips.map(t => t.place)); const pl = d.places.find(x => !used.has(x.key)) || d.places[0]; p.trips.push(defaultTrip(p, pl.key)); paint(); changed(); const sels = rowsHost.querySelectorAll("select"); sels[sels.length - 1].focus(); } }, icon("plus"), "Add trip")
+    : h("div", { class: "hint" }, "No places yet. ", h("button", { type: "button", class: "linkbtn", onclick: () => { S.tab = "places"; render(); window.scrollTo(0, 0); } }, "Add one on the Places tab"), ".");
+  return h("div", { class: "field" }, h("span", { class: "lbl" }, "Schedule — when to watch each place"), weekHost, rowsHost, errSpan(k + "trips"), add);
 }
 function personCard(p, i) {
   const d = S.draft, k = "person." + i + ".";
-  const nameEl = h("b", {}), sumEl = h("div", { class: "sum" });
-  const upd = () => { sumEl.textContent = `${daySummary(p.days)} · ${p.watch_from}–${p.watch_until} · ${p.places.length} place${p.places.length === 1 ? "" : "s"}`; nameEl.textContent = p.name || "New person"; };
+  const nameEl = h("b", {}), sumEl = h("div", { class: "sum" }), sumWarn = h("div", { class: "warn-txt" });
+  const upd = () => {
+    sumEl.textContent = p.trips.length ? p.trips.map(tripText).join(" · ") : "No trips yet";
+    nameEl.textContent = p.name || "New person";
+    const sm = tmin(p.summary_at), wins = p.trips.filter(tripOk);
+    sumWarn.textContent = p.summary !== "off" && sm != null && wins.length && !wins.some(t => tmin(t.from) <= sm && sm < tmin(t.until)) ? `No trip is being watched at ${p.summary_at}, so the summary comes with the first check after it.` : "";
+  };
   const name = textIn(p, "name", { ph: "e.g. Sam", ac: "name" }); name.addEventListener("input", upd);
   const topic = textIn(p, "ntfy_topic", { ph: "headsup-…" }), email = textIn(p, "email", { type: "email", ph: "name@example.com", ac: "email" });
-  const placeChips = h("div", { class: "chips", role: "group", "aria-label": "Places" });
-  const paintP = () => placeChips.replaceChildren(...d.places.map(pl => h("button", { type: "button", class: "chip", "aria-pressed": String(p.places.includes(pl.key)), onclick: () => { p.places = p.places.includes(pl.key) ? p.places.filter(x => x !== pl.key) : [...p.places, pl.key]; paintP(); changed(); upd(); } }, pl.name || "(unnamed)")));
-  paintP();
-  const sumAt = textIn(p, "summary_at", { type: "time" }); sumAt.disabled = p.summary === "off";
+  const sumAt = textIn(p, "summary_at", { type: "time" }); sumAt.disabled = p.summary === "off"; sumAt.addEventListener("input", upd);
   const seg = h("div", { class: "seg", role: "group", "aria-label": "Morning summary" });
-  const paintSeg = () => seg.replaceChildren(...[["always", "Always"], ["only_if_slow", "Only if slow"], ["off", "Off"]].map(([v, l]) => h("button", { type: "button", "aria-pressed": String(p.summary === v), onclick: () => { p.summary = v; sumAt.disabled = v === "off"; paintSeg(); changed(); } }, l)));
+  const paintSeg = () => seg.replaceChildren(...[["always", "Always"], ["only_if_slow", "Only if slow"], ["off", "Off"]].map(([v, l]) => h("button", { type: "button", "aria-pressed": String(p.summary === v), onclick: () => { p.summary = v; sumAt.disabled = v === "off"; paintSeg(); changed(); upd(); } }, l)));
   paintSeg();
-  const tFrom = textIn(p, "watch_from", { type: "time" }), tUntil = textIn(p, "watch_until", { type: "time" });
-  [tFrom, tUntil].forEach(x => x.addEventListener("input", upd));
   const body = [
     field("Name", name, { err: k + "name" }),
-    h("div", { class: "field" }, h("span", { class: "lbl" }, "Places to check"), placeChips, errSpan(k + "places")),
-    h("div", { class: "field" }, h("span", { class: "lbl" }, "Days"), chipsDays(p, "days", upd)),
-    h("div", { class: "row" }, field("Watch from", tFrom, { err: k + "from" }), field("Watch until", tUntil, { err: k + "until" })),
-    h("div", { class: "row" }, h("div", { class: "field" }, h("span", { class: "lbl" }, "Morning summary"), seg), field("Summary time", sumAt, { err: k + "sum" })),
+    scheduleBlock(p, k, upd),
+    h("div", { class: "row" }, h("div", { class: "field" }, h("span", { class: "lbl" }, "Morning summary"), seg), field("Summary time", sumAt, { err: k + "sum", hint: "Sent at the first check at or after this time each day (only on days with a trip)." })),
+    sumWarn,
     field("Phone alerts (ntfy topic)", topic, { hint: "Install the ntfy app and subscribe to this topic. Treat it like a password." }),
     h("div", { class: "inline" },
       h("button", { type: "button", class: "btn sm", onclick: () => { p.ntfy_topic = randTopic(); topic.value = p.ntfy_topic; changed(); } }, "Generate random"),
@@ -467,6 +579,7 @@ function personCard(p, i) {
     h("div", { style: "margin-top:8px" }, h("button", { type: "button", class: "btn danger sm", onclick: async () => { if (await confirmBox("Remove " + (p.name || "this person") + "?", "They will stop receiving alerts.", "Remove", true)) { d.people.splice(i, 1); S.open = {}; render(); } } }, icon("trash"), "Remove person"))
   ];
   const c = collapsible("person" + i, h("span", { style: "flex:1;min-width:0" }, nameEl, sumEl), body);
+  c.setAttribute("data-person", i);
   upd(); return c;
 }
 
@@ -490,28 +603,63 @@ function addrBlock(o, k, labelKey) {
     h("div", { class: "row" }, field("Latitude", numIn(o, "lat")), field("Longitude", numIn(o, "lon"))), errSpan(k + ".geo"), h("div", { class: "hint" }, "Right-click the spot in Google Maps to copy"));
   return h("div", {}, field("Address", addr, { err: k + ".address" }), label, chk, pin);
 }
+function whoDrives(p, i) {
+  const d = S.draft, chips = [];
+  d.people.forEach((x, pi) => x.trips.forEach(t => { if (t.place === p.key) chips.push(h("button", { type: "button", class: "pdot", style: `--c:${placeColor(p.key)}`, title: "Open " + (x.name || "this person") + " on the People tab", onclick: () => { S.tab = "people"; S.open["person" + pi] = true; render(); const c = document.querySelector(`[data-person="${pi}"]`); c && c.scrollIntoView({ block: "start" }); } }, `${x.name || "(unnamed)"} · ${daysText(t.days)} ${t.from}–${t.until}`)); }));
+  const named = d.people.map((x, pi) => [x, pi]);
+  const sel = h("select", { "aria-label": "Add " + pname(p.key) + " to someone's schedule", onchange: e => {
+    const pi = +e.target.value; e.target.value = ""; if (isNaN(pi) || e.target.selectedIndex < 0) return;
+    const x = d.people[pi]; if (!x) return; x.trips.push(defaultTrip(x, p.key)); S.open["person" + pi] = true;
+    toast(`Added ${pname(p.key)} to ${x.name || "this person"}'s schedule — adjust days and times on the People tab`, "ok", 9000, { label: "Show", fn: () => { S.tab = "people"; render(); const c = document.querySelector(`[data-person="${pi}"]`); c && c.scrollIntoView({ block: "start" }); } });
+    render();
+  } }, h("option", { value: "" }, "Add to schedule…"), named.map(([x, pi]) => h("option", { value: pi }, x.name || "(unnamed)")));
+  sel.value = "";
+  return h("div", { class: "who" + (chips.length ? "" : " empty") },
+    h("span", { class: "lbl" }, "Who drives here"),
+    chips.length ? h("div", { class: "chips" }, chips) : h("div", { style: "margin-bottom:6px" }, "Nobody drives here yet — add it to someone's schedule"),
+    named.length ? h("div", { style: "margin-top:8px" }, sel) : h("div", { class: "hint" }, "Add a person on the People tab first."));
+}
 function tabPlaces() {
   const d = S.draft, out = [];
   out.push(h("div", { class: "card" }, h("h2", {}, "Home"), h("div", { class: "muted small" }, "Where your drives start."), addrBlock(d.home, "home", "home")));
   d.places.forEach((p, i) => {
     const k = "place." + i, nameEl = h("span", {}, p.name || "New place");
     const nm = textIn(p, "name", { ph: "e.g. Work" }); nm.addEventListener("input", () => { nameEl.textContent = p.name || "New place"; });
-    nm.addEventListener("change", () => { if (FRESH.has(p) && p.name.trim()) { FRESH.delete(p); const old = p.key; p.key = "\u0000"; const nk = makeKey(p.name); p.key = nk; d.people.forEach(x => { x.places = x.places.map(y => y === old ? nk : y); }); changed(); } });
-    const dayWrap = h("div", { class: "field" });
-    let on = p.days.length < 7;
-    const paintDays = () => dayWrap.replaceChildren(toggle("Only drive here on certain days", on, v => { on = v; p.days = v ? ["mon", "tue", "wed", "thu", "fri"] : ALLDAYS.slice(); paintDays(); changed(); }), on ? chipsDays(p, "days") : null);
-    paintDays();
-    out.push(h("div", { class: "card" }, h("div", { class: "inline" }, h("h2", { style: "flex:1;margin:0" }, nameEl),
+    nm.addEventListener("change", () => { if (FRESH.has(p) && p.name.trim()) { FRESH.delete(p); const old = p.key; p.key = "\u0000"; const nk = makeKey(p.name); p.key = nk; d.people.forEach(x => x.trips.forEach(t => { if (t.place === old) t.place = nk; })); changed(); } });
+    out.push(h("div", { class: "card" }, h("div", { class: "inline" }, h("span", { class: "pdot", style: `--c:${placeColor(p.key)};padding:0;border:0;background:none` }), h("h2", { style: "flex:1;margin:0" }, nameEl),
       h("button", { type: "button", class: "btn sm danger", onclick: async () => {
-        const users = d.people.filter(x => x.places.includes(p.key)).map(x => x.name || "(unnamed)");
-        if (await confirmBox("Delete " + (p.name || "this place") + "?", users.length ? "It will also be removed from: " + users.join(", ") + "." : "No one is using it.", "Delete", true)) { d.people.forEach(x => { x.places = x.places.filter(y => y !== p.key); }); d.places.splice(i, 1); S.open = {}; render(); }
+        const users = d.people.filter(x => x.trips.some(t => t.place === p.key)), empty = users.filter(x => x.trips.every(t => t.place === p.key));
+        const txt = users.length ? "Its trips will be removed for: " + users.map(x => x.name || "(unnamed)").join(", ") + "." + (empty.length ? " " + empty.map(x => x.name || "(unnamed)").join(", ") + " would be left with no trips and will need a new one." : "") : "No one is using it.";
+        if (await confirmBox("Delete " + (p.name || "this place") + "?", txt, "Delete", true)) { d.people.forEach(x => { x.trips = x.trips.filter(t => t.place !== p.key); }); d.places.splice(i, 1); S.open = {}; render(); }
       } }, icon("trash"), "Delete")),
-      field("Name", nm, { err: k + ".name" }), addrBlock(p, k, p.key), dayWrap));
+      field("Name", nm, { err: k + ".name" }), addrBlock(p, k, p.key), whoDrives(p, i)));
   });
-  out.push(h("button", { class: "btn primary", onclick: () => { const np = { key: makeKey("place"), name: "", address: "", lat: null, lon: null, days: ALLDAYS.slice() }; FRESH.add(np); d.places.push(np); render(); const ins = document.querySelectorAll("main input[placeholder='e.g. Work']"); ins.length && ins[ins.length - 1].focus(); } }, icon("plus"), "Add place"));
+  out.push(h("button", { class: "btn primary", onclick: () => { const np = { key: makeKey("place"), name: "", address: "", lat: null, lon: null }; FRESH.add(np); d.places.push(np); render(); const ins = document.querySelectorAll("main input[placeholder='e.g. Work']"); ins.length && ins[ins.length - 1].focus(); } }, icon("plus"), "Add place"));
   return h("div", {}, out);
 }
 /* ---------- Alerts tab ---------- */
+function estimateRequests() {
+  const poll = S.draft.settings.poll_minutes; if (!Number.isInteger(poll) || poll < 1) return null;
+  let best = 0;
+  ALLDAYS.forEach(day => {
+    const byPlace = {};
+    S.draft.people.forEach(x => x.trips.forEach(t => { if (tripOk(t) && t.days.includes(day)) (byPlace[t.place] = byPlace[t.place] || []).push([tmin(t.from), tmin(t.until)]); }));
+    let total = 0;
+    for (const k in byPlace) {
+      const w = byPlace[k].sort((a, b) => a[0] - b[0]), merged = [];
+      w.forEach(v => { const l = merged[merged.length - 1]; if (l && v[0] <= l[1]) l[1] = Math.max(l[1], v[1]); else merged.push(v.slice()); });
+      merged.forEach(m => { total += Math.ceil((m[1] - m[0]) / poll); });
+    }
+    best = Math.max(best, total);
+  });
+  return best;
+}
+function updateEstimate() {
+  const el = $("#est"); if (!el || !S.draft) return;
+  const n = estimateRequests();
+  el.textContent = n == null ? "" : `About ${n} TomTom requests on your busiest day (free plan: 2,500)`;
+  el.classList.toggle("warn", n != null && n > 2000);
+}
 function stepper(label, obj, key, lo, hi, text, errKey) {
   const id = nid();
   const inp = h("input", { id, type: "text", inputmode: "numeric", value: obj[key], "aria-describedby": id + "e", oninput: e => { const v = e.target.value.trim(); obj[key] = /^-?\d+$/.test(v) ? parseInt(v, 10) : v; changed(); } });
@@ -525,7 +673,8 @@ function tabAlerts() {
     stepper("Alert when slower by (minutes)", s, "alert_minutes", 1, 120, "Alert when the drive is this many minutes slower than normal.", "s.alert"),
     stepper("Alert again if worse by (minutes)", s, "worse_minutes", 1, 120, "Send another alert if it gets this much worse.", "s.worse"),
     stepper("Cleared when within (minutes)", s, "clear_minutes", 0, 60, "Send 'cleared up' when it's back within this of normal.", "s.clear"),
-    stepper("Check every (minutes)", s, "poll_minutes", 1, 60, "How often to check during watch hours. TomTom's free plan allows 2,500 checks a day.", "s.poll")),
+    stepper("Check every (minutes)", s, "poll_minutes", 1, 60, "How often to check during watch hours. TomTom's free plan allows 2,500 checks a day.", "s.poll"),
+      h("div", { class: "estimate", id: "est", "aria-live": "polite" })),
     h("div", { class: "card" }, h("datalist", { id: "tzlist" }, S.timezones.map(z => h("option", { value: z }))),
       field("Timezone", textIn(s, "timezone", { list: "tzlist", ph: "e.g. America/New_York" }), { hint: "Start typing to search. Watch hours use this timezone.", err: "s.tz" })));
 }
