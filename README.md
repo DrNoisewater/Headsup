@@ -104,3 +104,15 @@ drives at that time (±15 min, same weekday/weekend, last 6 weeks). The status p
 ```bash
 python -m unittest discover -s tests -v   # simulated mornings, no network needed
 ```
+
+## Updating
+
+Your settings live in `config.toml` and the `data` folder, outside the container, so they're kept through updates:
+
+```
+git pull && docker compose up -d --build
+```
+
+Before each new version starts, Headsup saves a copy of your settings in Advanced → Backups ("Before the update to v…").
+The settings page then lists what changed. Anything that touches settings you already have is marked **Check your settings**, and admins also get a phone notification about it.
+New features start switched off.

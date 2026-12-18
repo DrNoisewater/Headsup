@@ -237,12 +237,15 @@ nav.tabs button[aria-current=page] svg{color:var(--accent)}
 @media(max-width:480px){
   #logout .lo-t{display:none}#logout{padding:8px 10px;min-height:38px}
 }
+.whatsnew{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}.whatsnew.has-check{border-color:color-mix(in srgb,var(--warn) 60%,var(--line))}
+.wn-head{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}.wn-head b{font-size:18px}
+.wn-list{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:12px}.wn-list li{display:flex;flex-direction:column;gap:3px;padding-top:12px;border-top:1px solid var(--line)}
+.wn-t{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.wn-list .linkbtn{align-self:flex-start}
 </style>
 </head>
 <body>
 <header class="top"><img id="logo" class="logo" src="/icon-day.svg" alt="" width="34" height="34"><span class="brand">Headsup<small class="by">by Noisewater Labs</small></span><span id="ver" class="ver"></span><span id="sdot" class="dot" role="img" aria-label="Status unknown"></span><span class="spacer"></span><button id="logout" class="btn sm logout" hidden></button></header>
 <div class="shell"><nav class="tabs" id="tabs" aria-label="Sections"></nav><main id="main" tabindex="-1"></main></div>
-<footer class="foot">Made by <b>Noisewater Labs</b></footer>
 <div class="savebar" id="savebar" role="region" aria-label="Unsaved changes"></div>
 <div id="toasts" aria-live="polite" role="status"></div>
 <script>
@@ -511,7 +514,7 @@ window.addEventListener("beforeunload", e => { if (isDirty()) { e.preventDefault
 async function loadConfig() {
   const r = await api("/api/config");
   if (!r.ok) return false;
-  const d = r.data; S.draft = clone(d.config); S.revision = d.revision; S.secrets = d.secrets || {}; S.labels = d.labels || {}; S.info = d.info || {}; S.timezones = d.timezones || [];
+  const d = r.data; S.draft = clone(d.config); S.revision = d.revision; S.secrets = d.secrets || {}; S.labels = d.labels || {}; S.info = d.info || {}; S.timezones = d.timezones || []; S.whatsnew = d.whatsnew || [];
   S.usual = d.usual || {};
   const st = S.draft.settings; st.holidays = st.holidays || ""; st.days_off = (st.days_off || []).slice(); st.weather = !!st.weather;
   S.draft.people.forEach(p => {
@@ -572,9 +575,25 @@ function render() {
   else {
     const t = { people: tabPeople, places: tabPlaces, alerts: tabAlerts, notify: tabNotify, message: tabMessage, adv: tabAdv }[S.tab];
     main.replaceChildren(h("h1", {}, TABS.find(x => x[0] === S.tab)[1]),
-      S.info && !S.info.writable && h("div", { class: "banner bad", role: "alert" }, h("b", {}, "Settings can't be saved. "), S.info.writable_hint || "The config file is read-only."), t());
+      S.info && !S.info.writable && h("div", { class: "banner bad", role: "alert" }, h("b", {}, "Settings can't be saved. "), S.info.writable_hint || "The config file is read-only."), whatsNew(), t());
   }
   refreshErrs(); updateBar(); updateEstimate();
+}
+// After an update: what changed since last time, with anything touching existing settings flagged
+function whatsNew() {
+  const items = S.whatsnew || [];
+  if (!items.length) return null;
+  const KIND = { check: ["Check your settings", "warn"], new: ["New · off until you turn it on", "neutral"], info: ["Info", "neutral"] };
+  const checks = items.filter(i => i.kind === "check").length;
+  const done = async () => { await post("/api/whatsnew/seen"); S.whatsnew = []; render(); };
+  return h("div", { class: "card whatsnew" + (checks ? " has-check" : "") },
+    h("div", { class: "wn-head" }, h("b", {}, `Updated to v${S.info && S.info.version || ""}`),
+      h("span", { class: "muted small" }, checks ? `${checks} change${checks > 1 ? "s" : ""} touch your settings. Your settings were kept and backed up.` : "Your settings were kept and backed up.")),
+    h("ul", { class: "wn-list" }, items.map(i => h("li", {},
+      h("div", { class: "wn-t" }, h("span", { class: "badge " + KIND[i.kind][1] }, KIND[i.kind][0]), h("b", {}, i.title), h("span", { class: "muted small" }, "v" + i.version)),
+      i.text && h("div", { class: "muted" }, i.text),
+      i.tab && i.tab !== S.tab && h("button", { type: "button", class: "linkbtn", onclick: () => go(i.tab) }, "Open " + TABS.find(x => x[0] === i.tab)[1])))),
+    h("button", { type: "button", class: "btn sm primary", onclick: done }, "Got it"));
 }
 async function go(tab) {
   S.tab = tab; render(); window.scrollTo(0, 0);
@@ -1223,7 +1242,7 @@ function backupsCard() {
   const c = h("div", { class: "card", id: "bk" }, h("h2", {}, "Backups"), h("div", { class: "muted small" }, "Every save keeps a copy of the previous settings."));
   if (S.backups == null) c.append(h("span", { class: "spin" }));
   else if (!S.backups.length) c.append(h("p", { class: "muted" }, "No backups yet."));
-  else c.append(h("table", { class: "bk" }, S.backups.map(b => h("tr", {}, h("td", {}, h("div", {}, b.when || b.name), h("div", { class: "muted small" }, b.size != null ? fmtSize(b.size) : "")),
+  else c.append(h("table", { class: "bk" }, S.backups.map(b => h("tr", {}, h("td", {}, h("div", {}, b.when || b.name), h("div", { class: "muted small" }, (b.note ? b.note + " · " : "") + (b.size != null ? fmtSize(b.size) : ""))),
     h("td", { style: "text-align:right" }, h("button", { class: "btn sm", onclick: async () => {
       if (!await confirmBox("Restore this backup?", "Your current settings will be replaced with the version from " + (b.when || b.name) + ".", "Restore")) return;
       const r = await post("/api/backups/restore", { name: b.name });

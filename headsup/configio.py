@@ -332,13 +332,14 @@ def backups(data_dir: str | Path) -> list[dict]:
     out = []
     for p in sorted(backup_dir(data_dir).glob("config-*.toml"), reverse=True):
         st = p.stat()
-        out.append({"name": p.name, "size": st.st_size,
+        before = re.search(r"-before-v([0-9.]+)\.toml$", p.name)
+        out.append({"name": p.name, "size": st.st_size, "note": f"Before the update to v{before[1]}" if before else "",
                     "when": datetime.fromtimestamp(st.st_mtime).strftime("%a %d %b %Y, %I:%M %p").replace(", 0", ", ")})
     return out
 
 
 def read_backup(data_dir: str | Path, name: str) -> dict:
-    if not re.fullmatch(r"config-[0-9-]+\.toml", name or ""):
+    if not re.fullmatch(r"config-[0-9-]+(-before-v[0-9.]+)?\.toml", name or ""):
         raise ConfigError("Unknown backup")
     p = backup_dir(data_dir) / name
     if not p.exists():

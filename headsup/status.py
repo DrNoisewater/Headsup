@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from typing import Callable
 
-from . import __version__, configio
+from . import __version__, changes, configio
 from .auth import COOKIE, SESSION_DAYS, Auth
 from .config import ConfigError, EmailConfig, NtfyConfig, parse, read_raw
 from .engine import Engine, ampm, mins
@@ -198,7 +198,7 @@ class App:
         labels = dict(self.engine.labels) if self.engine else {}
         return {
             "config": ui, "secrets": secrets, "labels": labels, "revision": self.revision(), "usual": self.usual(),
-            "timezones": self.timezones,
+            "timezones": self.timezones, "whatsnew": changes.pending(self.data_dir, raw),
             "info": {"config_path": str(self.config_path), "writable": ok, "writable_hint": hint,
                      "status_port": s.get("status_port", 8080), "data_dir": self.data_dir,
                      "version": __version__, "running": self.engine is not None},
@@ -438,6 +438,9 @@ def make_handler(app: App):
                     return self._json(200, {"ok": True}, self._session_cookie(token))
                 if path == "/api/config":
                     return self._json(200, app.save(body.get("config"), body.get("revision")))
+                if path == "/api/whatsnew/seen":
+                    changes.mark_seen(app.data_dir)
+                    return self._json(200, {"ok": True})
                 if path == "/api/message":
                     return self._json(200, send_message(app, body))
                 if path == "/api/backups/restore":

@@ -15,7 +15,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import __version__
+from . import __version__, changes
 from .config import ConfigError, load
 from .engine import Engine, mins
 from .notify import Notifier
@@ -83,6 +83,8 @@ def main(argv=None) -> int:
         return 0 if not engine.state.errors else 1
 
     app = App(args.config, build, engine=engine)
+    changes.startup(cfg.settings.data_dir, args.config, lambda title, body: [
+        engine.notifier.send(p, title, body, "default", ["sparkles"], kind="admin") for p in cfg.people if p.admin])
     serve(app, cfg.settings.status_port)
     log.info("Status and settings page on port %d", cfg.settings.status_port)
     return run(app)
