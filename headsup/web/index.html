@@ -837,7 +837,7 @@ function androidSteps(p) {
   return [steps("Set up your Android phone (one time, about 3 minutes)", [
     "Install the ntfy app and subscribe to this person's topic (below), if you haven't already.",
     ["In ntfy, open ", h("b", {}, "Settings"), " and turn on ", h("b", {}, "Keep alerting for highest priority"), ". The wake-up then keeps ringing until you dismiss it."],
-    ["In ntfy, tap this topic, then ⋮ → ", h("b", {}, "Subscription settings"), " and turn on ", h("b", {}, "Instant delivery"), " if it's offered."],
+    ["Leave ", h("b", {}, "Instant delivery"), " off for this topic. Wake-ups still arrive straight away from ntfy.sh, and ntfy won't sit in your status bar all day \"listening for incoming messages\"."],
     ["Open your phone's ", h("b", {}, "Settings → Apps → ntfy → Notifications"), ". Tap the ", h("b", {}, "Max priority"), " (or Urgent) category: turn on ", h("b", {}, "Override Do Not Disturb"), " and choose a loud sound, like an alarm tone."],
     ["In ", h("b", {}, "Settings → Apps → ntfy → Battery"), ", choose ", h("b", {}, "Unrestricted"), " so the phone doesn't put ntfy to sleep overnight."],
     ["Save, then lock your phone, turn on Do Not Disturb and tap ", h("b", {}, "Send test wake-up"), ". It should ring loudly."],
