@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <title>Headsup · Noisewater Labs</title>
+<link id="favicon" rel="icon" type="image/svg+xml" href="/icon-day.svg">
+<link id="touchicon" rel="apple-touch-icon" href="/icon-day.png">
 <style>
 [hidden]{display:none!important}
 :root{--bg:#0f1115;--panel:#171a21;--panel2:#1d212a;--line:#2a2f3a;--text:#e8eaf0;--mute:#b3bbc8;--accent:#4f7cff;--accent-t:#fff;--ok:#34c759;--warn:#f5a524;--bad:#ff5a5f;--shadow:0 2px 10px rgba(0,0,0,.35);--r:16px}
@@ -22,6 +24,7 @@ header.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:
 .brand{font-weight:700;font-size:18px;letter-spacing:-.01em}
 .brand{display:flex;flex-direction:column;line-height:1.15}.by{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);opacity:.8}
 .foot{text-align:center;color:var(--mute);font-size:13px;padding:28px 12px 40px;opacity:.75}.foot b{font-weight:700;letter-spacing:.04em}
+.logo{border-radius:9px;margin-right:10px;flex:none;box-shadow:0 0 0 1px var(--line)}
 .ver{font-size:12px;font-weight:600;color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin-left:8px}.ver:empty{display:none}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--mute);transition:background .3s}
 .dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
@@ -207,7 +210,7 @@ nav.tabs button[aria-current=page] svg{color:var(--accent)}
 </style>
 </head>
 <body>
-<header class="top"><span class="brand">Headsup<small class="by">by Noisewater Labs</small></span><span id="ver" class="ver"></span><span id="sdot" class="dot" role="img" aria-label="Status unknown"></span><span class="spacer"></span><button id="logout" class="btn sm ghost" hidden></button></header>
+<header class="top"><img id="logo" class="logo" src="/icon-day.svg" alt="" width="34" height="34"><span class="brand">Headsup<small class="by">by Noisewater Labs</small></span><span id="ver" class="ver"></span><span id="sdot" class="dot" role="img" aria-label="Status unknown"></span><span class="spacer"></span><button id="logout" class="btn sm ghost" hidden></button></header>
 <div class="shell"><nav class="tabs" id="tabs" aria-label="Sections"></nav><main id="main" tabindex="-1"></main></div>
 <footer class="foot">Made by <b>Noisewater Labs</b></footer>
 <div class="savebar" id="savebar" role="region" aria-label="Unsaved changes"></div>
@@ -491,6 +494,12 @@ async function loadStatus() {
   updateDot();
   if (S.tab === "status") renderStatus();
 }
+// Day icon (blue) from 6am to 7pm, night icon (dark) otherwise, by the viewer's clock
+function dayNightIcon() {
+  const h = new Date().getHours(), k = h >= 6 && h < 19 ? "day" : "night";
+  $("#favicon").href = `/icon-${k}.svg`; $("#touchicon").href = `/icon-${k}.png`; $("#logo").src = `/icon-${k}.svg`;
+}
+dayNightIcon(); setInterval(dayNightIcon, 5 * 60 * 1000);
 function updateDot() {
   const dot = $("#sdot"); let c = "", t = "Needs setup";
   const d = S.status;
