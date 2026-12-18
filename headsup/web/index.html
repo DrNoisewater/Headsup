@@ -57,6 +57,7 @@ input:disabled{opacity:.5}
 .btn.danger{color:var(--bad)}
 .btn.sm{padding:6px 10px;min-height:34px;font-size:15px}
 .btn.ghost{background:none}
+#logout{font-weight:600;padding:7px 14px;border-color:var(--line);background:var(--panel2);box-shadow:var(--shadow)}#logout:hover{border-color:var(--bad);color:var(--bad)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--panel2);color:var(--mute);font-size:15px;transition:all .15s}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-t)}
@@ -150,6 +151,7 @@ dl.info{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0
 .btn.ghost{border-color:transparent}.btn.ghost:hover:not(:disabled){border-color:var(--line)}
 input:hover:not(:focus):not(:disabled),select:hover,textarea:hover:not(:focus){border-color:color-mix(in srgb,var(--mute) 45%,var(--line))}
 select{font:inherit}
+.sel{width:100%;max-width:520px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);min-height:46px;font-size:16.5px}
 main>h1{margin:0 0 10px;padding:12px 0 8px;font-size:26px;letter-spacing:-.02em}
 nav.tabs button{position:relative;font-weight:500}
 nav.tabs button[aria-current=page]{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--text)}
@@ -210,7 +212,7 @@ nav.tabs button[aria-current=page] svg{color:var(--accent)}
 </style>
 </head>
 <body>
-<header class="top"><img id="logo" class="logo" src="/icon-day.svg" alt="" width="34" height="34"><span class="brand">Headsup<small class="by">by Noisewater Labs</small></span><span id="ver" class="ver"></span><span id="sdot" class="dot" role="img" aria-label="Status unknown"></span><span class="spacer"></span><button id="logout" class="btn sm ghost" hidden></button></header>
+<header class="top"><img id="logo" class="logo" src="/icon-day.svg" alt="" width="34" height="34"><span class="brand">Headsup<small class="by">by Noisewater Labs</small></span><span id="ver" class="ver"></span><span id="sdot" class="dot" role="img" aria-label="Status unknown"></span><span class="spacer"></span><button id="logout" class="btn sm logout" hidden></button></header>
 <div class="shell"><nav class="tabs" id="tabs" aria-label="Sections"></nav><main id="main" tabindex="-1"></main></div>
 <footer class="foot">Made by <b>Noisewater Labs</b></footer>
 <div class="savebar" id="savebar" role="region" aria-label="Unsaved changes"></div>
@@ -986,8 +988,7 @@ function tabAlerts() {
     stepper("Cleared when within (minutes)", s, "clear_minutes", 0, 60, "Send 'cleared up' when it's back within this of normal.", "s.clear"),
     stepper("Check every (minutes)", s, "poll_minutes", 1, 60, "How often to check during watch hours. TomTom's free plan allows 2,500 checks a day.", "s.poll"),
       h("div", { class: "estimate", id: "est", "aria-live": "polite" })),
-    h("div", { class: "card" }, h("datalist", { id: "tzlist" }, S.timezones.map(z => h("option", { value: z }))),
-      field("Timezone", textIn(s, "timezone", { list: "tzlist", ph: "e.g. America/New_York" }), { hint: "Start typing to search. Watch hours use this timezone.", err: "s.tz" })),
+    h("div", { class: "card" }, field("Timezone", tzSelect(s), { hint: "Watch hours and summaries use this timezone.", err: "s.tz" })),
     daysOffCard());
 }
 async function loadHolidays(c) {
@@ -1009,7 +1010,7 @@ function holsList() {
 }
 function daysOffCard() {
   const s = S.draft.settings, id = nid();
-  const sel = h("select", { onchange: e => { s.holidays = e.target.value; changed(); $("#hols").replaceWith(holsList()); } },
+  const sel = h("select", { class: "sel", onchange: e => { s.holidays = e.target.value; changed(); $("#hols").replaceWith(holsList()); } },
     [["", "None"], ["US", "United States"], ["UK", "United Kingdom"], ["CA", "Canada"]].map(([v, l]) => h("option", { value: v, selected: s.holidays === v }, l)));
   sel.value = s.holidays;
   const chips = h("div", { class: "chips" }), dIn = h("input", { type: "date", "aria-label": "Add a day off" });
@@ -1043,6 +1044,23 @@ function tabNotify() {
 
 /* ---------- Advanced tab ---------- */
 async function loadBackups() { const r = await api("/api/backups"); S.backups = r.ok ? (r.data.backups || []) : []; const el = $("#bk"); if (S.tab === "adv" && el) el.replaceWith(backupsCard()); }
+// Timezone drop-down: common US/Canada/UK zones first, then every zone by region
+const TZ_COMMON = [["America/New_York", "Eastern"], ["America/Chicago", "Central"], ["America/Denver", "Mountain"], ["America/Phoenix", "Arizona"], ["America/Los_Angeles", "Pacific"], ["America/Anchorage", "Alaska"], ["Pacific/Honolulu", "Hawaii"], ["America/Halifax", "Atlantic (Canada)"], ["America/St_Johns", "Newfoundland"], ["Europe/London", "UK"]];
+function tzOffset(z) { try { return new Intl.DateTimeFormat("en-US", { timeZone: z, timeZoneName: "shortOffset" }).formatToParts(new Date()).find(x => x.type === "timeZoneName").value.replace("GMT", "UTC").replace(/^UTC$/, "UTC+0"); } catch { return ""; } }
+function tzSelect(s) {
+  let all = S.timezones.length ? S.timezones.slice() : (Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : []);
+  if (s.timezone && !all.includes(s.timezone)) all.unshift(s.timezone);
+  const city = z => z.split("/").slice(1).join(" / ").replace(/_/g, " ") || z;
+  const opt = (z, label) => h("option", { value: z }, `${label} (${tzOffset(z)})`);
+  const groups = {};
+  for (const z of all) { const reg = z.includes("/") ? z.split("/")[0] : "Other"; (groups[reg] = groups[reg] || []).push(z); }
+  const el = h("select", { class: "sel", "aria-label": "Timezone", onchange: e => { s.timezone = e.target.value; changed(); } },
+    !s.timezone && h("option", { value: "", selected: true }, "Choose a timezone"),
+    h("optgroup", { label: "Common" }, TZ_COMMON.filter(([z]) => all.includes(z)).map(([z, n]) => opt(z, `${n} — ${city(z)}`))),
+    Object.keys(groups).sort().map(reg => h("optgroup", { label: reg }, groups[reg].map(z => opt(z, city(z))))));
+  if (s.timezone) el.value = s.timezone;  // picks the "Common" entry when there is one
+  return el;
+}
 function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
 function backupsCard() {
   const c = h("div", { class: "card", id: "bk" }, h("h2", {}, "Backups"), h("div", { class: "muted small" }, "Every save keeps a copy of the previous settings."));
