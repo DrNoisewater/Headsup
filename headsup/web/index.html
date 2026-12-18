@@ -213,6 +213,30 @@ nav.tabs button[aria-current=page] svg{color:var(--accent)}
 }
 @media(max-width:759px){.wbar span{display:none}.wbar{padding:0}.week{grid-template-columns:28px repeat(7,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.field>label.switch{display:flex;font-weight:inherit;font-size:inherit;margin:12px 0}
+#logout{white-space:nowrap}
+/* ---------- phones ---------- */
+@media(max-width:759px){
+  header.top{padding:10px 12px;gap:8px}
+  .logo{width:30px;height:30px;margin-right:2px}
+  .brand{font-size:16.5px}.by{font-size:9.5px;letter-spacing:.06em;white-space:nowrap}
+  .ver{margin-left:2px;padding:1px 7px;font-size:11.5px}
+  nav.tabs{scrollbar-width:none;--fl:#000;--fr:#000;-webkit-mask-image:linear-gradient(90deg,var(--fl),#000 28px,#000 calc(100% - 36px),var(--fr));mask-image:linear-gradient(90deg,var(--fl),#000 28px,#000 calc(100% - 36px),var(--fr))}
+  nav.tabs.more-l{--fl:transparent}nav.tabs.more-r{--fr:transparent}
+  nav.tabs::-webkit-scrollbar{display:none}
+  .savebar{padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+  .savebar .in{gap:8px}.savebar .msg{flex:1 1 0;min-width:0;font-size:14.5px;line-height:1.25}
+  .savebar .btn{padding:8px 12px;white-space:nowrap}
+  .week{grid-template-columns:38px repeat(7,minmax(0,1fr));gap:0 2px}.wax span{font-size:11px;white-space:nowrap;right:3px}
+  .trip select{width:100%}
+  dl.info{grid-template-columns:1fr;gap:2px}dl.info dt{margin-top:10px;font-size:14px}dl.info dd{word-break:normal;overflow-wrap:anywhere}
+  .steps{padding:10px 12px}.steps ol{padding-left:18px}
+  .codebox code{font-size:12.5px}
+  .card{border-radius:14px}
+}
+@media(max-width:480px){
+  #logout .lo-t{display:none}#logout{padding:8px 10px;min-height:38px}
+}
 </style>
 </head>
 <body>
@@ -453,7 +477,7 @@ function updateBar() {
   const fix = n ? h("button", { class: "fixlink", onclick: jumpToError }, n === 1 ? "1 thing to fix" : n + " things to fix") : null;
   bar.replaceChildren(h("div", { class: "in" },
     S.saveError && h("div", { class: "berr", role: "alert" }, S.saveError, S.conflict && h("button", { class: "btn sm", onclick: reloadSettings }, "Reload settings")),
-    h("span", { class: "msg" }, "You have unsaved changes", fix && [" · ", fix]),
+    h("span", { class: "msg" }, "Unsaved changes", fix && [" · ", fix]),
     h("button", { class: "btn", disabled: S.saving, onclick: discard }, "Discard"),
     h("button", { class: "btn primary", disabled: S.saving || n > 0 || ro, onclick: save_ }, S.saving && h("span", { class: "spin" }), "Save changes")));
 }
@@ -510,6 +534,14 @@ function dayNightIcon() {
   $("#favicon").href = `/icon-${k}.svg`; $("#touchicon").href = `/icon-${k}.png`; $("#logo").src = `/icon-${k}.svg`;
 }
 dayNightIcon(); setInterval(dayNightIcon, 5 * 60 * 1000);
+// On phones the tab strip scrolls sideways: fade only the edge that has more tabs past it
+function tabEdges() {
+  const t = $("#tabs"); if (!t) return;
+  t.classList.toggle("more-l", t.scrollLeft > 4);
+  t.classList.toggle("more-r", t.scrollLeft + t.clientWidth < t.scrollWidth - 4);
+}
+addEventListener("resize", tabEdges);
+document.addEventListener("scroll", e => { if (e.target && e.target.id === "tabs") tabEdges(); }, true);
 function updateDot() {
   const dot = $("#sdot"); let c = "", t = "Needs setup";
   const d = S.status;
@@ -528,7 +560,10 @@ function updateDot() {
 /* ---------- shell ---------- */
 function render() {
   $("#tabs").replaceChildren(...TABS.map(([k, l]) => h("button", { "data-tab": k, "aria-current": S.tab === k ? "page" : null, onclick: () => go(k) }, icon(k), l)));
-  const lo = $("#logout"); lo.hidden = !(S.auth && S.auth.logged_in); lo.replaceChildren(icon("out"), "Log out"); lo.onclick = logout;
+  const tb = $("#tabs"), cur = tb.querySelector("[aria-current=page]");
+  if (cur && tb.scrollWidth > tb.clientWidth) cur.scrollIntoView({ block: "nearest", inline: "center" });
+  tabEdges();
+  const lo = $("#logout"); lo.hidden = !(S.auth && S.auth.logged_in); lo.replaceChildren(icon("out"), h("span", { class: "lo-t" }, "Log out")); lo.setAttribute("aria-label", "Log out"); lo.onclick = logout;
   const main = $("#main");
   if (S.tab === "status") renderStatus();
   else if (!S.auth) main.replaceChildren(h("div", { class: "card center" }, h("span", { class: "spin" })));
