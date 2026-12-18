@@ -74,6 +74,10 @@ class Person:
     email: str = ""
     admin: bool = False
     paused_until: date | None = None
+    wake: bool = False          # wake me up early when traffic means leaving sooner
+    wake_at: time | None = None  # usual alarm time
+    ready: int = 25              # minutes needed between waking and leaving
+    phone: str = "android"       # "android" or "iphone": decides how the wake-up is set up
 
     def paused(self, day: date) -> bool:
         return bool(self.paused_until) and day <= self.paused_until
@@ -304,7 +308,15 @@ def parse(raw: dict) -> Config:
             email=p.get("email", ""),
             admin=bool(p.get("admin", False)),
             paused_until=_date(p["paused_until"], f"{name} paused until") if p.get("paused_until") else None,
+            wake=bool(p.get("wake", False)),
+            wake_at=_time(p.get("wake_at") or "07:00", f"{name} wake_at"),
+            ready=p.get("ready", 25),
+            phone=p.get("phone", "android"),
         )
+        if person.phone not in ("android", "iphone"):
+            raise ConfigError(f"{name}: phone must be android or iphone")
+        if not isinstance(person.ready, int) or isinstance(person.ready, bool) or not 5 <= person.ready <= 180:
+            raise ConfigError(f"{name}: getting-ready time must be 5 to 180 minutes")
         if not person.ntfy_topic and not person.email:
             raise ConfigError(f"{name}: needs an ntfy_topic or an email to send alerts to")
         people.append(person)

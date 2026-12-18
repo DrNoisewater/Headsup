@@ -75,6 +75,8 @@ Status page: `http://<server>:8095` (it also works over Tailscale).
 |---|---|---|
 | `trips` | | per person: each place, the days you drive there, and the time you need to **arrive by**. Headsup learns your usual drive and watches the hour before you'd normally leave, then tells you when to leave. Trips can also be a fixed watch window, the drive home, or a one-off date. |
 | `paused_until` | | per person: no alerts until after this date (vacation, sick day) |
+| `wake`, `wake_at`, `ready` | off, 07:00, 25 | per person: wake up early when traffic means leaving sooner (needs an arrive-by trip) |
+| `phone` | android | per person: `android` rings through Do Not Disturb via ntfy; `iphone` uses a Shortcut that sets a Clock alarm (steps on the settings page) |
 | `holidays` | US | skip weekly trips on public holidays (`US`, `UK`, `CA` or `""`) |
 | `days_off` | | extra household days off |
 | `weather` | true | adds a weather line ("Snow likely 7–9am") from open-meteo.com |

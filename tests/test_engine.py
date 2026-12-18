@@ -2,7 +2,7 @@
 
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -384,3 +384,60 @@ class ArriveByTest(TripBase):
         h = store.history("mason", datetime.fromisoformat("2026-12-17T09:00").replace(tzinfo=TZ))
         self.assertEqual(h["days"][0]["date"], "2026-12-17")
         self.assertTrue(h["days"][0]["points"])
+
+
+WAKE = ARRIVE.replace('summary_at = "06:00"', 'summary_at = "06:00"\nwake = true\nwake_at = "06:50"\nready = 25', 1)
+
+
+class WakeTest(TripBase):
+    """Wake people up early when traffic means they must leave sooner than usual."""
+
+    def setUp(self):
+        super().setUp()
+        self.path.write_text(WAKE.format(data=self.tmp.name))
+        self.e.apply_config(load(self.path))
+        self.at = []
+        real = self.n.send
+        self.n.send = lambda person, title, *a, **k: (self.at.append((self.e._now_for_test, title)), real(person, title, *a, **k))[1]
+        tick = self.e.tick
+        def timed(t):
+            self.e._now_for_test = t.strftime("%H:%M")
+            tick(t)
+        self.e.tick = timed
+
+    def wakes(self):
+        return [s for s in self.n.sent if s[1].startswith("⏰")]
+
+    def test_normal_traffic_keeps_the_usual_alarm(self):
+        # 40 min drive, arrive 08:00 -> leave 07:20, up at 06:55: later than the usual 06:50
+        self.run_day("2026-12-17", "04:00", "09:00")
+        self.assertEqual(self.wakes(), [])
+
+    def test_slow_traffic_wakes_early_once(self):
+        self.tt.minutes["mason"] = 55  # leave 07:05 -> get up 06:40, 10 min early
+        self.run_day("2026-12-17", "04:00", "09:00")
+        w = self.wakes()
+        self.assertEqual(len(w), 1)
+        self.assertEqual(w[0][3], "urgent")
+        self.assertIn("leave by 7:05 AM", w[0][1])
+        self.assertIn("10 min before your usual 6:50 AM alarm", w[0][2])
+        when = next(t for t, title in self.at if title.startswith("⏰"))
+        self.assertTrue("06:35" <= when <= "06:40", when)
+        self.assertFalse(any(s[1].startswith("⚠️ Mason") for s in self.n.sent))  # no second alert for the same slowdown
+
+    def test_no_wake_up_when_paused_or_off(self):
+        self.tt.minutes["mason"] = 55
+        self.run_day("2026-12-19", "04:00", "09:00")  # Saturday: no weekday trip
+        self.e.cfg.people[0].paused_until = date(2026, 12, 31)
+        self.run_day("2026-12-17", "04:00", "09:00")
+        self.assertEqual(self.wakes(), [])
+
+    def test_plan_for_the_iphone_shortcut(self):
+        self.tt.minutes["mason"] = 70
+        t = datetime.fromisoformat("2026-12-17T05:30").replace(tzinfo=TZ)
+        c = self.e.check_place("mason", t)
+        plan = self.e.wake_plan(self.e.cfg.people[0], t, c)
+        drive = c.best.travel_s // 60  # get up = 08:00 - drive - 25 min ready
+        up = datetime(2026, 12, 17, 8, 0) - timedelta(minutes=drive + 25)
+        self.assertEqual((plan["alarm"], plan["early"]), (up.strftime("%H:%M"), True))
+        self.assertEqual(plan["minutes_early"], 50 - (up.hour * 60 + up.minute - 360))

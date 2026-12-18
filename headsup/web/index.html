@@ -151,6 +151,9 @@ dl.info{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0
 .btn.ghost{border-color:transparent}.btn.ghost:hover:not(:disabled){border-color:var(--line)}
 input:hover:not(:focus):not(:disabled),select:hover,textarea:hover:not(:focus){border-color:color-mix(in srgb,var(--mute) 45%,var(--line))}
 select{font:inherit}
+.wake .switch{margin-top:2px;gap:12px}a.btn{text-decoration:none;color:inherit}.wake-ex{display:flex;flex-direction:column;gap:4px;margin:6px 0 4px;padding:12px 14px;border-radius:12px;background:var(--panel2);border:1px solid var(--line)}
+.ok-txt{color:var(--ok)}.steps{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:var(--panel2)}.steps summary{cursor:pointer;font-weight:600}.steps ol{margin:10px 0 2px;padding-left:22px;display:flex;flex-direction:column;gap:8px;line-height:1.45}
+.codebox{display:flex;gap:8px;align-items:center;margin-top:8px;padding:8px 8px 8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden}.codebox code{flex:1;overflow-x:auto;white-space:nowrap;font-size:14px}
 .tznow{display:flex;flex-direction:column;gap:2px;margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--panel2);border:1px solid var(--line)}.tzbig{font-weight:700;font-size:18px}.linkbtn{background:none;border:0;padding:0;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .sel{width:100%;max-width:520px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);min-height:46px;font-size:16.5px}
 main>h1{margin:0 0 10px;padding:12px 0 8px;font-size:26px;letter-spacing:-.02em}
@@ -418,6 +421,8 @@ function validate() {
       if (m) e[k + "trip." + j] = m;
     });
     if (p.summary !== "off" && !TIME.test(p.summary_at)) e[k + "sum"] = "Enter a time";
+    if (p.wake && !TIME.test(p.wake_at || "")) e[k + "wake"] = "Enter your usual alarm time";
+    if (p.wake && (!Number.isInteger(p.ready) || p.ready < 5 || p.ready > 180)) e[k + "ready"] = "5 to 180 minutes";
     if (!p.ntfy_topic.trim() && !p.email.trim()) e[k + "contact"] = "Add a phone alert topic or an email so they can be notified";
     if (p.email.trim() && !/^[^@\s]+@[^@\s]+$/.test(p.email.trim())) e[k + "email"] = "That doesn't look like an email address";
   });
@@ -487,6 +492,7 @@ async function loadConfig() {
   const st = S.draft.settings; st.holidays = st.holidays || ""; st.days_off = (st.days_off || []).slice(); st.weather = !!st.weather;
   S.draft.people.forEach(p => {
     p.admin = !!p.admin; p.paused_until = p.paused_until || null;
+    p.wake = !!p.wake; p.wake_at = p.wake_at || "07:00"; p.ready = p.ready == null ? 25 : p.ready; p.phone = p.phone === "iphone" ? "iphone" : "android";
     p.trips = (p.trips || []).map(t => ({ place: t.place, direction: t.direction === "home" ? "home" : "to", date: t.date || null, days: t.days || [], mode: t.mode === "arrive" ? "arrive" : "window", arrive_by: t.arrive_by || null, lead: Number.isInteger(t.lead) ? t.lead : 60, from: t.from || "07:00", until: t.until || "09:30" }));
   });
   S.original = clone(S.draft);
@@ -580,6 +586,8 @@ function renderStatus() {
     if (w) chips.push(h("span", { class: "chipx" }, h("span", { "aria-hidden": "true" }, ({ clear: "☀️", cloud: "⛅", fog: "🌫️", rain: "🌧️", snow: "🌨️", ice: "🧊", storm: "⛈️" })[w.icon] || ""), [w.temp != null ? `${w.temp}${w.unit || ""}` : "", w.text].filter(Boolean).join(" · "), w.high != null && w.low != null ? h("span", { class: "muted small" }, `H ${w.high} · L ${w.low}`) : null));
     if (d.holiday) chips.push(h("span", { class: "chipx warn" }, "Day off: " + d.holiday));
     if (d.paused && d.paused.length) chips.push(h("span", { class: "chipx warn" }, "Paused: " + d.paused.join(", ")));
+    (d.wake || []).forEach(w => chips.push(h("span", { class: "chipx" + (w.early ? " warn" : ""), title: w.early ? `Leave by ${w.leave_text} for ${w.place}` : "" },
+      "⏰ " + w.person + ": " + (w.early ? (w.sent ? "woken at " : "wake at ") + w.alarm_text + ` (${w.minutes_early} min early)` : "usual " + w.usual_text + " alarm"))));
     kids.push(h("div", { class: "strip" }, chips));
     if (w && w.alert) kids.push(h("div", { class: "banner warn" }, w.alert));
     if (d.config_error) {
@@ -673,7 +681,7 @@ function tabPeople() {
   if (!d.places.length) out.push(h("div", { class: "banner warn" }, "Add at least one place first (Places tab) so people can be alerted about it."));
   d.people.forEach((p, i) => out.push(personCard(p, i)));
   if (!d.people.length) out.push(h("div", { class: "card empty" }, h("div", { style: "font-size:17px;color:var(--text);font-weight:600" }, "No one is set up yet"), h("div", {}, "Add the first person to start getting alerts.")));
-  out.push(h("button", { class: "btn primary", onclick: () => { const np = { name: "", trips: [], paused_until: null, summary_at: "07:30", summary: "always", ntfy_topic: randTopic(), email: "", admin: false }; if (d.places.length) np.trips.push(defaultTrip(np, d.places[0].key)); d.people.push(np); S.open["person" + (d.people.length - 1)] = true; render(); } }, icon("plus"), "Add person"));
+  out.push(h("button", { class: "btn primary", onclick: () => { const np = { name: "", trips: [], paused_until: null, summary_at: "07:30", summary: "always", ntfy_topic: randTopic(), email: "", admin: false, wake: false, wake_at: "07:00", ready: 25, phone: "android" }; if (d.places.length) np.trips.push(defaultTrip(np, d.places[0].key)); d.people.push(np); S.open["person" + (d.people.length - 1)] = true; render(); } }, icon("plus"), "Add person"));
   return h("div", {}, out);
 }
 function weekDates() { const dow = (new Date().getDay() + 6) % 7, mon = addDaysISO(todayStr(), -dow); return DAYS.map((_, i) => addDaysISO(mon, i)); }
@@ -784,6 +792,78 @@ function pauseBlock(p, upd) {
   };
   draw(); return host;
 }
+// Wake-up alarm: wake this person early when traffic means leaving sooner than usual
+function wakeBlock(p, k) {
+  const host = h("div", { class: "field wake" });
+  const draw = () => {
+    const first = p.trips.filter(t => tripOk(t) && t.mode === "arrive" && t.direction !== "home" && !t.date).map(t => ({ t, w: tripWin(t) })).filter(x => x.w)
+      .sort((a, b) => tmin(a.t.arrive_by) - tmin(b.t.arrive_by))[0];
+    const phoneSeg = h("div", { class: "seg", role: "group", "aria-label": "Phone" },
+      [["android", "Android"], ["iphone", "iPhone"]].map(([v, l]) => h("button", { type: "button", "aria-pressed": String(p.phone === v), onclick: () => { p.phone = v; changed(); draw(); } }, l)));
+    const kids = [h("span", { class: "lbl" }, "Wake-up alarm"),
+      toggle("Wake me up early when traffic means I have to leave sooner", p.wake, v => { p.wake = v; changed(); draw(); })];
+    if (p.wake) {
+      const at = textIn(p, "wake_at", { type: "time" }); at.setAttribute("aria-label", "Usual alarm"); at.addEventListener("input", () => setTimeout(explain, 0));
+      const ready = stepper("Time to get ready (minutes)", p, "ready", 5, 180, "From waking up to walking out the door.", k + "ready");
+      ready.addEventListener("click", () => setTimeout(explain, 0)); ready.addEventListener("input", () => setTimeout(explain, 0));
+      const ex = h("div", { class: "wake-ex" });
+      const explain = () => {
+        const al = tmin(p.wake_at), rd = Number(p.ready);
+        if (!first) return ex.replaceChildren(h("span", { class: "warn-txt" }, "Wake-up works with a weekly arrive-by trip from home. Add one to the schedule above."));
+        if (al == null || !Number.isFinite(rd)) return ex.replaceChildren();
+        const leave = first.w.leave, up = leave - rd, place = tripLabel(first.t);
+        ex.replaceChildren(
+          h("div", {}, `On a normal day you leave for ${place} about `, h("b", {}, fmtM(leave)), ` and would get up at `, h("b", {}, fmtM(up)), "."),
+          up >= al - 5 ? h("div", { class: "ok-txt" }, (up >= al ? `That's after your ${fmtM(al)} alarm` : `That's within 5 minutes of your ${fmtM(al)} alarm`) + `, so normal days stay quiet. If traffic means leaving earlier, Headsup wakes you ${rd} minutes before the new leave-by time.`)
+            : h("div", { class: "warn-txt" }, `That's before your ${fmtM(al)} alarm, so Headsup would wake you early almost every day. Set your usual alarm to ${fmtM(up)} or earlier, or lower the getting-ready time.`),
+          h("div", { class: "muted small" }, `Example: if traffic means leaving at ${fmtM(leave - 15)} instead, you'd be woken at ${fmtM(leave - 15 - rd)}.`));
+      };
+      explain();
+      kids.push(h("div", { class: "row", style: "margin-top:10px" }, field("Usual alarm", at, { err: k + "wake" }), ready), ex,
+        h("div", { class: "field", style: "margin-top:6px" }, h("span", { class: "lbl" }, "Phone"), phoneSeg),
+        p.phone === "iphone" ? iphoneSteps(p) : androidSteps(p));
+    }
+    host.replaceChildren(...kids.flat());
+  };
+  draw(); return host;
+}
+function wakeTest(p) {
+  return testBtn("Send test wake-up", () => p.name ? testCall("/api/test/wake", { person: p.name }) : Promise.resolve({ ok: false, error: "Give this person a name and save first" }));
+}
+function steps(title, items, open) {
+  return h("details", { class: "steps", open }, h("summary", {}, title), h("ol", {}, items.map(x => h("li", {}, x))));
+}
+function androidSteps(p) {
+  return [steps("Set up your Android phone (one time, about 3 minutes)", [
+    "Install the ntfy app and subscribe to this person's topic (below), if you haven't already.",
+    ["In ntfy, open ", h("b", {}, "Settings"), " and turn on ", h("b", {}, "Keep alerting for highest priority"), ". The wake-up then keeps ringing until you dismiss it."],
+    ["In ntfy, tap this topic, then ⋮ → ", h("b", {}, "Subscription settings"), " and turn on ", h("b", {}, "Instant delivery"), " if it's offered."],
+    ["Open your phone's ", h("b", {}, "Settings → Apps → ntfy → Notifications"), ". Tap the ", h("b", {}, "Max priority"), " (or Urgent) category: turn on ", h("b", {}, "Override Do Not Disturb"), " and choose a loud sound, like an alarm tone."],
+    ["In ", h("b", {}, "Settings → Apps → ntfy → Battery"), ", choose ", h("b", {}, "Unrestricted"), " so the phone doesn't put ntfy to sleep overnight."],
+    ["Save, then lock your phone, turn on Do Not Disturb and tap ", h("b", {}, "Send test wake-up"), ". It should ring loudly."],
+  ], true), h("div", { class: "inline", style: "margin-top:8px" }, wakeTest(p))];
+}
+function iphoneSteps(p) {
+  const url = location.origin + "/api/wake?person=" + encodeURIComponent(p.name || "");
+  const runAt = tmin(p.wake_at) != null ? fmtM(tmin(p.wake_at) - 60) : "an hour before your alarm";
+  const copy = h("button", { type: "button", class: "btn sm", onclick: async () => { try { await navigator.clipboard.writeText(url); toast("Copied", "ok", 2000); } catch (e) { toast("Couldn't copy; select the link and copy it", "warn", 3000); } } }, icon("copy"), "Copy link");
+  return [h("div", { class: "hint" }, "iPhones don't let apps ring like an alarm, so a Shortcut checks Headsup each morning and sets a real alarm in the Clock app when you need to get up early."),
+    h("div", { class: "codebox" }, h("code", {}, url), copy),
+    steps("Set up the iPhone Shortcut (one time, about 5 minutes)", [
+      ["Open the ", h("b", {}, "Shortcuts"), " app and tap ", h("b", {}, "Automation"), " at the bottom, then ", h("b", {}, "+"), " (or ", h("b", {}, "New Automation"), ")."],
+      ["Choose ", h("b", {}, "Time of Day"), ". Set it to ", h("b", {}, runAt), " (an hour before the usual alarm), Repeat ", h("b", {}, "Daily"), ", and pick ", h("b", {}, "Run Immediately"), ". Tap ", h("b", {}, "Next"), ", then ", h("b", {}, "New Blank Automation"), "."],
+      ["Add the action ", h("b", {}, "Get Contents of URL"), " and paste the link above (", h("b", {}, "Copy link"), ")."],
+      ["Add ", h("b", {}, "Get Dictionary Value"), ". Set it to get the value for key ", h("code", {}, "wake_early"), " in ", h("b", {}, "Contents of URL"), "."],
+      ["Add ", h("b", {}, "If"), ": ", h("b", {}, "Dictionary Value"), " ", h("b", {}, "is"), " ", h("code", {}, "yes"), "."],
+      ["Inside the If, add ", h("b", {}, "Get Dictionary Value"), " for key ", h("code", {}, "alarm_text"), " in ", h("b", {}, "Contents of URL"), "."],
+      ["Below it (still inside the If), add ", h("b", {}, "Create Alarm"), " (from the Clock app). Tap the time and choose that ", h("b", {}, "Dictionary Value"), ". Label it ", h("code", {}, "Headsup: leave early"), "."],
+      ["Leave the Otherwise part empty and tap ", h("b", {}, "Done"), "."],
+      ["To try it now, tap the automation and run it, or open the link above in Safari to see what Headsup sends back."],
+      "Old one-time alarms pile up in the Clock app, switched off. Swipe to delete them now and then.",
+    ], true),
+    h("div", { class: "hint" }, "As a backup, Headsup also sends an urgent ntfy notification at the wake-up time. In iPhone Settings → Notifications → ntfy, allow Time Sensitive Notifications so it gets through a Focus."),
+    h("div", { class: "inline", style: "margin-top:8px" }, wakeTest(p), h("a", { class: "btn sm", href: url, target: "_blank", rel: "noopener" }, "See today's answer"))];
+}
 function personCard(p, i) {
   const d = S.draft, k = "person." + i + ".";
   const nameEl = h("b", {}), sumEl = h("div", { class: "sum" }), sumWarn = h("div", { class: "warn-txt" }), av = h("span", { class: "avatar", "aria-hidden": "true" }), pill = h("span", { class: "badge warn" });
@@ -807,6 +887,7 @@ function personCard(p, i) {
     h("div", { class: "row" }, h("div", { class: "field" }, h("span", { class: "lbl" }, "Morning summary"), seg), field("Summary time", sumAt, { err: k + "sum", hint: "Sent at the first check at or after this time each day (only on days with a trip)." })),
     sumWarn,
     pauseBlock(p, upd),
+    wakeBlock(p, k),
     field("Phone alerts (ntfy topic)", topic, { hint: "Install the ntfy app and subscribe to this topic. Treat it like a password." }),
     h("div", { class: "inline" },
       h("button", { type: "button", class: "btn sm", onclick: () => { p.ntfy_topic = randTopic(); topic.value = p.ntfy_topic; changed(); } }, "Generate random"),

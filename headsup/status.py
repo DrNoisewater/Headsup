@@ -14,7 +14,7 @@ import threading
 import tomllib
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
@@ -24,7 +24,7 @@ from typing import Callable
 from . import __version__, configio
 from .auth import COOKIE, SESSION_DAYS, Auth
 from .config import ConfigError, EmailConfig, NtfyConfig, parse, read_raw
-from .engine import Engine, mins
+from .engine import Engine, ampm, mins
 from .notify import Notifier
 from .tomtom import TomTom, TomTomError
 
@@ -95,7 +95,7 @@ class App:
 
     def status(self) -> dict:
         e = self.engine
-        rows, weather, holiday, paused = [], None, None, []
+        rows, weather, holiday, paused, wake = [], None, None, [], []
         if e:
             now = self.now()
             for key in e.routes():
@@ -112,6 +112,7 @@ class App:
                 rows.append(row)
             holiday = e.day_off(now.date())
             paused = [p.name for p in e.cfg.people if p.paused(now.date())]
+            wake = [self._wake_view(w) for w in (e.wake_plan(p, now) for p in e.cfg.people) if w]
             if e.weather and e.cfg.settings.weather and "home" in e.coords:
                 try:
                     weather = e.weather.today(*e.coords["home"], e.cfg.settings.timezone, now, e.fahrenheit())
@@ -122,8 +123,48 @@ class App:
             "last_ok": e.state.last_ok.isoformat() if e and e.state.last_ok else None,
             "fail_streak": e.state.fail_streak if e else 0, "config_error": self.config_error,
             "alert_minutes": e.cfg.settings.alert_minutes if e else 8, "places": rows,
-            "weather": weather, "holiday": holiday, "paused": paused,
+            "weather": weather, "holiday": holiday, "paused": paused, "wake": wake,
         }
+
+    @staticmethod
+    def _wake_view(plan: dict) -> dict:
+        h, m = (int(x) for x in plan["alarm"].split(":"))
+        return {**plan, "hour": h, "minute": m, "alarm_text": ampm(plan["alarm"]), "wake_early": "yes" if plan["early"] else "no",
+                "usual_text": ampm(plan["usual"]), "leave_text": ampm(plan["leave_by"])}
+
+    def wake(self, name: str) -> dict:
+        """When one person should get up today; checks the drive now if the last check is old.
+        Used by the iPhone Shortcut that sets a real alarm."""
+        e = self.engine
+        if not e:
+            return {"ok": False, "error": "Headsup isn't set up yet"}
+        p = next((x for x in e.cfg.people if x.name.lower() == name.strip().lower()), None)
+        if not p:
+            return {"ok": False, "error": f"No person called {name!r}"}
+        now = self.now()
+        with e.lock:
+            t = e.wake_trip(p, now)
+            if not t:
+                why = "Wake-up is off for " + p.name if not p.wake else "No drive that needs a wake-up today"
+                return {"ok": True, "person": p.name, "early": False, "alarm": None, "message": why}
+            c = e.state.latest.get(t.route)
+            arrive = now.replace(hour=t.arrive_by.hour, minute=t.arrive_by.minute, second=0, microsecond=0)
+            if (not c or c.when.date() != now.date() or now - c.when > timedelta(minutes=10)) and now < arrive:
+                c = e.check_place(t.route, now) or c
+            plan = self._wake_view(e.wake_plan(p, now, c))
+        plan["message"] = (f"Get up at {plan['alarm_text']} ({plan['minutes_early']} min early): leave by "
+                           f"{plan['leave_text']} for {plan['place']}." if plan["early"] else
+                           f"Your usual {plan['usual_text']} alarm is fine." if plan["leave_by"] else
+                           "No traffic check yet; keep your usual alarm.")
+        return {"ok": True, **plan}
+
+    def test_wake(self, body: dict) -> dict:
+        e = self.engine
+        p = e and next((x for x in e.cfg.people if x.name == body.get("person")), None)
+        if not p:
+            return {"ok": False, "error": "Save this person first, then test"}
+        e.send_wake_test(p)
+        return {"ok": True, "message": f"Sent an urgent test alarm to {p.name}."}
 
     def usual(self) -> dict:
         """Usual drive minutes per route, for showing when arrive-by trips are watched."""
@@ -324,6 +365,9 @@ def make_handler(app: App):
                     return self._json(200, app.status()["places"])
                 if path == "/api/status":
                     return self._json(200, app.status())
+                if path == "/api/wake":  # public, like the status page: for the iPhone alarm Shortcut
+                    q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2]).items()}
+                    return self._json(200, app.wake(q.get("person", "")))
                 if path == "/api/history":  # same drive times the public status shows, over time
                     q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2]).items()}
                     return self._json(200, app.history(q.get("route", ""), int(q.get("days", "21") or 21)))
@@ -399,7 +443,7 @@ def make_handler(app: App):
                 if path == "/api/backups/restore":
                     return self._json(200, app.restore(str(body.get("name") or "")))
                 tests = {"/api/test/tomtom": app.test_tomtom, "/api/test/address": app.test_address,
-                         "/api/test/ntfy": app.test_ntfy, "/api/test/email": app.test_email}
+                         "/api/test/ntfy": app.test_ntfy, "/api/test/email": app.test_email, "/api/test/wake": app.test_wake}
                 if path in tests:
                     try:
                         return self._json(200, tests[path](body))
