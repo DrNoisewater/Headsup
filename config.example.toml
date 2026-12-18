@@ -47,6 +47,11 @@ address = "789 Route 1, Othertown, OH"
 # hour before you'd normally leave (lead = minutes). Or use mode = "window" with from/until.
 # direction = "home" watches the drive back; date = "2026-12-22" makes a one-off trip.
 # paused_until = "2026-12-24" pauses a person's alerts. Easiest to edit on the settings page.
+# Wake-up alarm: wake this person early when traffic means leaving sooner than usual.
+# wake = true
+# wake_at = "08:00"   # usual alarm
+# ready = 30          # minutes from waking up to leaving
+# phone = "android"   # or "iphone" (the settings page shows how to set up each)
 [[people]]
 name = "Me"
 trips = [

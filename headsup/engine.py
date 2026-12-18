@@ -188,6 +188,80 @@ class Engine:
                 })
         return out
 
+    # ---------------------------------------------------------------- wake-up
+    WAKE_LOOKAHEAD = 150  # minutes before someone's usual alarm to start checking their drive
+    WAKE_MARGIN = 5       # only wake people early for at least this many minutes
+
+    def wake_trip(self, person: Person, now: datetime) -> Trip | None:
+        """Today's first arrive-by drive from home after the usual alarm: the one the wake-up is for."""
+        if not person.wake or not person.wake_at or person.paused(now.date()):
+            return None
+        off = bool(self.day_off(now.date()))
+        trips = [t for t in person.trips if t.mode == "arrive" and t.arrive_by and t.direction == "to"
+                 and t.arrive_by > person.wake_at and t.runs_on(now.date(), off)]
+        return min(trips, key=lambda t: t.arrive_by, default=None)
+
+    def wake_window(self, person: Person, now: datetime) -> bool:
+        """True while it's worth checking traffic to decide whether to wake this person early."""
+        if not self.wake_trip(person, now):
+            return False
+        usual = now.replace(hour=person.wake_at.hour, minute=person.wake_at.minute, second=0, microsecond=0)
+        return usual - timedelta(minutes=self.WAKE_LOOKAHEAD) <= now < usual
+
+    def wake_plan(self, person: Person, now: datetime, check: Check | None = None) -> dict | None:
+        """When this person should get up today, from the latest drive time. None if wake-up is off."""
+        t = self.wake_trip(person, now)
+        if not t:
+            return None
+        c = check or self.state.latest.get(t.route)
+        if c and c.when.date() != now.date():
+            c = None
+        usual = now.replace(hour=person.wake_at.hour, minute=person.wake_at.minute, second=0, microsecond=0)
+        arrive = now.replace(hour=t.arrive_by.hour, minute=t.arrive_by.minute, second=0, microsecond=0)
+        plan = {"person": person.name, "place": self._name(t.route), "route": t.route,
+                "usual": hhmm(usual), "alarm": hhmm(usual), "early": False, "minutes_early": 0,
+                "arrive_by": hhmm(arrive), "leave_by": None, "ready": person.ready,
+                "drive": mins(c.best.travel_s) if c else None, "normally": mins(c.normal_s) if c else None,
+                "checked": c.when.isoformat(timespec="minutes") if c else None,
+                "sent": bool(self.store.get(f"day:{now.date().isoformat()}:wake:{person.name}"))}
+        if c:
+            leave = arrive - timedelta(seconds=c.best.travel_s)
+            wake = (leave - timedelta(minutes=person.ready)).replace(second=0, microsecond=0)
+            plan["leave_by"] = hhmm(leave)
+            early = int((usual - wake).total_seconds() // 60)
+            if early >= self.WAKE_MARGIN:
+                plan.update(alarm=hhmm(wake), early=True, minutes_early=early)
+        return plan
+
+    def _maybe_wake(self, person: Person, c: Check, now: datetime, today: str):
+        """Send the wake-up alarm once, when it's time to get up early."""
+        key = f"day:{today}:wake:{person.name}"
+        if self.store.get(key):
+            return
+        plan = self.wake_plan(person, now, c)
+        if not plan or not plan["early"]:
+            return
+        h, m = (int(x) for x in plan["alarm"].split(":"))
+        wake = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        # Checks run every few minutes: go off at the check nearest the wake time, never later.
+        if now + timedelta(minutes=self.cfg.settings.poll_minutes / 2) < wake:
+            return
+        body = (f"Traffic to {plan['place']} is slow: {plan['drive']} min right now (normally {plan['normally']}).\n"
+                f"Leave by {ampm(plan['leave_by'])} to arrive by {ampm(plan['arrive_by'])}.\n"
+                f"That's {plan['minutes_early']} min before your usual {ampm(plan['usual'])} alarm.")
+        if c.best.holdups:
+            body += f"\nCause: {c.best.holdups[0].what} on {c.best.holdups[0].road}."
+        self._send(person, f"⏰ Wake up: leave by {ampm(plan['leave_by'])}", body, "urgent", ["alarm_clock"], "wake")
+        self.store.put(key, plan["alarm"])
+        if c.excess_min >= self.cfg.settings.alert_minutes:  # this covers the usual slow-traffic alert
+            self.store.put(f"day:{today}:alert:{person.name}:{c.place}", c.excess_min)
+
+    def send_wake_test(self, person: Person):
+        self._send(person, "⏰ Wake up (test)",
+                   "This is how Headsup wakes you when traffic means leaving early. "
+                   "If this didn't ring loudly, check your phone's settings for urgent ntfy alerts.",
+                   "urgent", ["alarm_clock"], "test")
+
     # -------------------------------------------------------------- checking
     def check_place(self, key: str, now: datetime) -> Check | None:
         place = key.split("~")[0]
@@ -296,9 +370,12 @@ class Engine:
             self._admin_once(today, "geocode", "Headsup can't find an address",
                              "\n".join(problems) + "\nFix it on the settings page (Places), or pin the exact spot with lat/lon.")
 
+        # Before someone's usual alarm, check the drive their wake-up depends on.
+        waking = {p.name: self.wake_trip(p, now).route for p in self.cfg.people if self.wake_window(p, now)}
+
         # Check every route someone active is watching.
         checks: dict[str, Check] = {}
-        for key in sorted({k for p in active for k in watching[p.name]}):
+        for key in sorted({k for p in active for k in watching[p.name]} | set(waking.values())):
             c = self._fresh(key, now)
             if c:
                 checks[key] = c
@@ -307,6 +384,10 @@ class Engine:
             self._admin_once(today, "tomtom-down", "Headsup can't get traffic data",
                              "Last error: " + next(iter(self.state.errors.values()), "unknown") +
                              "\nYou won't get traffic alerts until this is fixed.")
+
+        for person in self.cfg.people:
+            if person.name in waking and waking[person.name] in checks:
+                self._maybe_wake(person, checks[waking[person.name]], now, today)
 
         for person in active:
             mine = [checks[k] for k in watching[person.name] if k in checks]

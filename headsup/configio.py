@@ -72,6 +72,8 @@ def to_ui(raw: dict) -> tuple[dict, dict]:
             "summary_at": p.get("summary_at", "07:30"), "summary": p.get("summary", "always"),
             "ntfy_topic": p.get("ntfy_topic", ""), "email": p.get("email", ""), "admin": bool(p.get("admin", False)),
             "paused_until": str(p["paused_until"]) if p.get("paused_until") else None,
+            "wake": bool(p.get("wake", False)), "wake_at": p.get("wake_at", "07:00"),
+            "ready": p.get("ready", 25), "phone": p.get("phone", "android"),
         } for p in raw.get("people", [])],
     }
     return ui, secrets
@@ -231,6 +233,12 @@ def from_ui(ui: dict, old: dict, today: date | None = None) -> dict:
             "summary": summary, "ntfy_topic": _str(p.get("ntfy_topic"), f"{name} ntfy topic", 100),
             "email": _str(p.get("email"), f"{name} email", 200), "admin": bool(p.get("admin")),
         })
+        if p.get("phone") == "iphone":
+            people[-1]["phone"] = "iphone"
+        if p.get("wake") or p.get("wake_at") not in (None, "", "07:00") or p.get("ready") not in (None, 25):
+            people[-1].update(wake=bool(p.get("wake")),
+                              wake_at=_str(p.get("wake_at"), f"{name} wake time", 5) or "07:00",
+                              ready=p.get("ready", 25))
         paused = _date_out(p.get("paused_until"), f"{name} paused until")
         if paused and paused >= today.isoformat():
             people[-1]["paused_until"] = paused
