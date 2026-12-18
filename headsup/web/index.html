@@ -313,7 +313,8 @@ const dateFrom = iso => new Date(iso + "T12:00:00");
 const addDaysISO = (iso, n) => { const d = dateFrom(iso); d.setDate(d.getDate() + n); return isoOf(d); };
 const fmtDate = iso => { const d = dateFrom(iso); return isNaN(d) ? String(iso) : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }); };
 function nextWeekday() { let i = addDaysISO(todayStr(), 1); while ([0, 6].includes(dateFrom(i).getDay())) i = addDaysISO(i, 1); return i; }
-const fmtM = m => { m = ((Math.round(m) % 1440) + 1440) % 1440; return pad2(Math.floor(m / 60)) + ":" + pad2(m % 60); };
+const fmtM = m => { m = ((Math.round(m) % 1440) + 1440) % 1440; const h = Math.floor(m / 60); return (h % 12 || 12) + ":" + pad2(m % 60) + (h < 12 ? " AM" : " PM"); };
+const clk = s => { const m = tmin(s); return m == null ? (s || "") : fmtM(m); };  // "07:05" -> "7:05 AM"
 const isPaused = p => !!p.paused_until && p.paused_until >= todayStr();
 function daysText(days) {
   const ix = DAYS.map((d, i) => (days || []).includes(d[0]) ? i : -1).filter(i => i >= 0);
@@ -324,7 +325,7 @@ function daysText(days) {
 const routeKey = t => t.direction === "home" ? t.place + "~home" : t.place;
 const tripLabel = t => t.direction === "home" ? pname(t.place) + " → Home" : pname(t.place);
 const tripWhen = t => t.date ? fmtDate(t.date) : daysText(t.days);
-const tripTiming = t => t.mode === "arrive" ? "arrive " + t.arrive_by : `${t.from}–${t.until}`;
+const tripTiming = t => t.mode === "arrive" ? "arrive " + clk(t.arrive_by) : `${clk(t.from)}–${clk(t.until)}`;
 const tripText = t => `${tripLabel(t)} ${tripWhen(t)} ${tripTiming(t)}`;
 /* The watch window the engine uses (mirrored for display). Minutes since midnight. */
 function tripWin(t) {
@@ -589,7 +590,7 @@ function renderStatus() {
   }
   $("#main").replaceChildren(...kids);
 }
-function fmtTime(v) { const t = new Date(v); return isNaN(t) ? String(v) : t.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); }
+function fmtTime(v) { const t = new Date(v); return isNaN(t) ? String(v) : t.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit", hour12: true }); }
 function placeCard(r, alertMin) {
   const c = h("div", { class: "card" + (r.route ? " rcard" : ""), tabindex: r.route ? "0" : null, role: r.route ? "button" : null, "aria-label": r.route ? "Show drive history for " + (r.label || r.place) : null });
   if (r.route) { c.addEventListener("click", () => openHistory(r)); c.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openHistory(r); } }); }
@@ -597,10 +598,10 @@ function placeCard(r, alertMin) {
   const lv = (r.leave || []).filter(x => x && x.leave_by).slice().sort((a, b) => String(a.leave_by).localeCompare(String(b.leave_by)));
   if (lv.length) {
     const x = lv[0], diff = (tmin(x.usual_leave) != null && tmin(x.leave_by) != null) ? tmin(x.usual_leave) - tmin(x.leave_by) : null;
-    c.append(h("div", { class: "sub", style: "margin-top:6px" }, "Leave by" + (lv.length > 1 ? " · " + x.person : "")), h("div", { class: "big" }, x.leave_by),
-      h("div", { class: "inline", style: "margin:6px 0" }, h("span", { class: "sub" }, `to arrive ${x.arrive_by}` + (x.usual_leave ? ` · usually ${x.usual_leave}` : "")),
+    c.append(h("div", { class: "sub", style: "margin-top:6px" }, "Leave by" + (lv.length > 1 ? " · " + x.person : "")), h("div", { class: "big" }, clk(x.leave_by)),
+      h("div", { class: "inline", style: "margin:6px 0" }, h("span", { class: "sub" }, `to arrive ${clk(x.arrive_by)}` + (x.usual_leave ? ` · usually ${clk(x.usual_leave)}` : "")),
         diff != null && h("span", { class: "badge " + (diff > 0 ? "warn" : "ok") }, diff > 0 ? `${diff} min earlier than usual` : diff < 0 ? `${-diff} min later than usual` : "On time")),
-      lv.slice(1).map(y => h("div", { class: "lv" }, h("b", { style: "color:var(--text)" }, y.person), `leave by ${y.leave_by} · arrive ${y.arrive_by}`)));
+      lv.slice(1).map(y => h("div", { class: "lv" }, h("b", { style: "color:var(--text)" }, y.person), `leave by ${clk(y.leave_by)} · arrive ${clk(y.arrive_by)}`)));
   }
   if (r.minutes == null) { c.append(h("p", { class: r.error ? "" : "muted", style: r.error ? "color:var(--bad)" : "" }, r.error || "Not checked yet — only checks during watch hours")); }
   else {
@@ -685,16 +686,16 @@ function weekView(p, onPick) {
   const PPM = matchMedia("(min-width:760px)").matches ? 0.9 : 0.5, H = (hi - lo) * PPM, step = (hi - lo) / 60 > 12 ? 2 : 1;
   const w = h("div", { class: "week", role: "group", "aria-label": "Week at a glance" }, h("div"), DAYS.map(d => h("div", { class: "wh" }, d[1])));
   const ax = h("div", { class: "wax", style: `height:${H}px` });
-  for (let m = lo; m <= hi; m += 60 * step) ax.append(h("span", { style: `top:${(m - lo) * PPM}px` }, pad2(m / 60) + ":00"));
+  for (let m = lo; m <= hi; m += 60 * step) ax.append(h("span", { style: `top:${(m - lo) * PPM}px` }, ((m / 60) % 12 || 12) + (m / 60 % 24 < 12 ? " AM" : " PM")));
   w.append(ax);
   DAYS.forEach(([d, dl], di) => {
     const col = h("div", { class: "wcol", style: `height:${H}px;background-image:linear-gradient(var(--line) 1px,transparent 1px);background-size:100% ${60 * PPM}px` });
     const items = shown.filter(x => onDay(x, di)).sort((a, b) => a.w.a - b.w.a), ends = [];
     items.forEach(x => { let l = ends.findIndex(e => e <= x.w.a); if (l < 0) { l = ends.length; ends.push(0); } ends[l] = x.w.b; x.lane = l; });
     items.forEach(x => {
-      const n = ends.length, tip = `${tripLabel(x.t)} · ${dl} ${fmtM(x.w.a)}–${fmtM(x.w.b)}` + (x.t.mode === "arrive" ? ` · arrive by ${x.t.arrive_by}` : "") + (x.t.date ? " · one-off" : "");
+      const n = ends.length, tip = `${tripLabel(x.t)} · ${dl} ${fmtM(x.w.a)}–${fmtM(x.w.b)}` + (x.t.mode === "arrive" ? ` · arrive by ${clk(x.t.arrive_by)}` : "") + (x.t.date ? " · one-off" : "");
       col.append(h("button", { type: "button", class: "wbar" + (x.t.direction === "home" ? " ret" : "") + (x.t.date ? " once" : ""), title: tip, "aria-label": tip, style: `--c:${placeColor(x.t.place)};top:${(x.w.a - lo) * PPM}px;height:${Math.max(8, (x.w.b - x.w.a) * PPM - 1)}px;left:${x.lane / n * 100}%;width:${100 / n}%`, onclick: () => onPick(x.j) }, h("span", {}, tripLabel(x.t))));
-      if (x.t.mode === "arrive") col.append(h("div", { class: "wmark", title: "Arrive by " + x.t.arrive_by, style: `--c:${placeColor(x.t.place)};top:${(x.w.arrive - lo) * PPM}px` }));
+      if (x.t.mode === "arrive") col.append(h("div", { class: "wmark", title: "Arrive by " + clk(x.t.arrive_by), style: `--c:${placeColor(x.t.place)};top:${(x.w.arrive - lo) * PPM}px` }));
     });
     w.append(col);
   });
@@ -789,7 +790,7 @@ function personCard(p, i) {
     av.textContent = initials(p.name); av.style.setProperty("--c", avatarColor(p.name)); av.classList.toggle("dim", isPaused(p));
     pill.hidden = !isPaused(p); pill.textContent = p.paused_until ? "Paused until " + fmtDate(p.paused_until) : "";
     const sm = tmin(p.summary_at), wins = p.trips.filter(tripOk).map(tripWin).filter(Boolean);
-    sumWarn.textContent = p.summary !== "off" && sm != null && wins.length && !wins.some(w => w.a <= sm && sm < w.b) ? `No trip is being watched at ${p.summary_at}, so the summary comes with the first check after it.` : "";
+    sumWarn.textContent = p.summary !== "off" && sm != null && wins.length && !wins.some(w => w.a <= sm && sm < w.b) ? `No trip is being watched at ${clk(p.summary_at)}, so the summary comes with the first check after it.` : "";
   };
   const name = textIn(p, "name", { ph: "e.g. Sam", ac: "name" }); name.addEventListener("input", upd);
   const topic = textIn(p, "ntfy_topic", { ph: "headsup-…" }), email = textIn(p, "email", { type: "email", ph: "name@example.com", ac: "email" });
@@ -926,7 +927,7 @@ function sentCard() {
   const items = st.items.filter(x => (st.kind === "all" || x.kind === st.kind) && (!st.person || x.person === st.person));
   if (!items.length) c.append(h("div", { class: "empty" }, st.items.length ? "Nothing matches that filter." : "Nothing sent yet — alerts and messages will show up here."));
   items.forEach(x => c.append(h("div", { class: "srow" },
-    h("div", { class: "smeta" }, h("span", { title: new Date(x.when).toLocaleString() }, relTime(x.when)), h("b", {}, x.person || "Everyone"), h("span", { class: "badge neutral" }, x.kind || "message"), x.ok === false && h("span", { class: "badge bad" }, "Not delivered")),
+    h("div", { class: "smeta" }, h("span", { title: new Date(x.when).toLocaleString([], { hour12: true }) }, relTime(x.when)), h("b", {}, x.person || "Everyone"), h("span", { class: "badge neutral" }, x.kind || "message"), x.ok === false && h("span", { class: "badge bad" }, "Not delivered")),
     x.title && h("div", { class: "stitle" }, x.title), h("div", { class: "smsg", onclick: e => e.currentTarget.classList.toggle("open") }, x.message || ""))));
   return c;
 }

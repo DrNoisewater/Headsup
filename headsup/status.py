@@ -105,7 +105,7 @@ class App:
                        "leave": e.leave_info(key, now)}
                 if c:
                     b = c.best
-                    row.update(checked=c.when.strftime("%a %I:%M %p"), minutes=mins(b.travel_s),
+                    row.update(checked=c.when.strftime("%a %I:%M %p").replace(" 0", " "), minutes=mins(b.travel_s),
                                normal=mins(c.normal_s), extra=c.excess_min, via=b.via,
                                normal_from=SOURCE.get(c.normal_source, c.normal_source),
                                holdup=(f"{b.holdups[0].what} on {b.holdups[0].road}" if b.holdups else ""))

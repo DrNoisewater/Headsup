@@ -336,17 +336,17 @@ class ArriveByTest(TripBase):
         times = sorted({t for t in self.tt.asked})
         self.assertEqual(times, ["mason"])
         summary = next(s for s in self.n.sent if s[1].startswith("Morning"))
-        self.assertIn("leave by 07:20", summary[2])
+        self.assertIn("leave by 7:20 AM", summary[2])
 
     def test_leave_by_in_alert(self):
         self.tt.minutes["mason"] = 55  # +15
         self.run_day("2026-12-17", "06:00", "08:00")
         summary = next(s for s in self.n.sent if s[1] == "⚠️ Traffic this morning")
-        self.assertIn("For Mason, leave by 07:05 to arrive by 08:00", summary[2])
+        self.assertIn("For Mason, leave by 7:05 AM to arrive by 8:00 AM", summary[2])
         self.e.store.put("day:2026-12-18:summary:Me", True)  # next day: no summary, so a plain alert
         self.run_day("2026-12-18", "06:00", "08:00")
         alert = next(s for s in self.n.sent if s[1].startswith("⚠️ Mason"))
-        self.assertIn("Leave by 07:05 to arrive by 08:00", alert[2])
+        self.assertIn("Leave by 7:05 AM to arrive by 8:00 AM", alert[2])
 
     def test_drive_home_goes_the_other_way(self):
         seen = []

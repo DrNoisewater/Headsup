@@ -325,7 +325,7 @@ def backups(data_dir: str | Path) -> list[dict]:
     for p in sorted(backup_dir(data_dir).glob("config-*.toml"), reverse=True):
         st = p.stat()
         out.append({"name": p.name, "size": st.st_size,
-                    "when": datetime.fromtimestamp(st.st_mtime).strftime("%a %d %b %Y, %I:%M %p")})
+                    "when": datetime.fromtimestamp(st.st_mtime).strftime("%a %d %b %Y, %I:%M %p").replace(", 0", ", ")})
     return out
 
 

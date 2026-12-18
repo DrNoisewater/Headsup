@@ -23,6 +23,14 @@ def hhmm(t: time | datetime) -> str:
     return t.strftime("%H:%M")
 
 
+def ampm(v: str | None) -> str:
+    """'07:05' -> '7:05 AM' for messages people read."""
+    if not v:
+        return ""
+    h, m = (int(x) for x in v.split(":")[:2])
+    return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+
+
 @dataclass
 class Check:
     place: str          # route key: "work" (home -> work) or "work~home" (work -> home)
@@ -237,15 +245,15 @@ class Engine:
             o = min(others, key=lambda r: r.travel_s)
             lines.append(f"Other option: via {o.via}, {mins(o.travel_s)} min.")
         if leave and leave["leave_by"]:
-            usual = f" (usually {leave['usual_leave']})" if leave["usual_leave"] else ""
-            lines.append(f"Leave by {leave['leave_by']} to arrive by {leave['arrive_by']}{usual}.")
+            usual = f" (usually {ampm(leave['usual_leave'])})" if leave["usual_leave"] else ""
+            lines.append(f"Leave by {ampm(leave['leave_by'])} to arrive by {ampm(leave['arrive_by'])}{usual}.")
         else:
             lines.append(f"Leave about {c.excess_min} min earlier than usual.")
         return "\n".join(lines)
 
     def _summary_line(self, c: Check, leave: dict | None = None) -> str:
         b = c.best
-        when = f", leave by {leave['leave_by']}" if leave and leave["leave_by"] else ""
+        when = f", leave by {ampm(leave['leave_by'])}" if leave and leave["leave_by"] else ""
         if c.excess_min >= self.cfg.settings.alert_minutes:
             why = f" - {b.holdups[0].what} on {b.holdups[0].road}" if b.holdups else ""
             return f"⚠️ {self._name(c.place)}: {mins(b.travel_s)} min (+{c.excess_min}){why}{when}"
@@ -332,7 +340,7 @@ class Engine:
             worst = max(slow, key=lambda c: c.excess_min)
             leave = self._my_leave(person, worst, now)
             if leave and leave["leave_by"]:
-                body += f"\n\nFor {self._name(worst.place)}, leave by {leave['leave_by']} to arrive by {leave['arrive_by']}."
+                body += f"\n\nFor {self._name(worst.place)}, leave by {ampm(leave['leave_by'])} to arrive by {ampm(leave['arrive_by'])}."
             else:
                 body += f"\n\nIf you're going to {self._name(worst.place)}, leave about {worst.excess_min} min early."
             title, prio, tags = "⚠️ Traffic this morning", "high", ["warning"]
@@ -362,7 +370,7 @@ class Engine:
         elif ex <= s.clear_minutes:
             back = f"Back to about normal: {mins(c.best.travel_s)} min via {c.best.via}."
             if leave and leave["leave_by"]:
-                back += f" Leave by {leave['leave_by']}."
+                back += f" Leave by {ampm(leave['leave_by'])}."
             self._send(person, f"✅ {name}: cleared up", back, "low", ["car"], "alert")
             self.store.put(key, 0)
 
