@@ -30,6 +30,8 @@ from .tomtom import TomTom, TomTomError
 
 log = logging.getLogger("headsup.web")
 PAGE = Path(__file__).parent / "web" / "index.html"
+ICONS = {"/icon-day.svg": "image/svg+xml", "/icon-night.svg": "image/svg+xml",
+         "/icon-day.png": "image/png", "/icon-night.png": "image/png"}
 MAX_BODY = 256 * 1024
 SOURCE = {"yours": "your history", "tomtom": "TomTom typical"}
 
@@ -347,6 +349,8 @@ def make_handler(app: App):
                     if path == "/api/backups":
                         return self._json(200, {"backups": configio.backups(app.data_dir)})
                     return self._json(404, {"error": "Not found"})
+                if path in ICONS:
+                    return self._send(200, (PAGE.parent / path[1:]).read_bytes(), ICONS[path])
                 if path in ("/", "/index.html", "/settings"):
                     return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 return self._send(404, "Not found", "text/plain")
