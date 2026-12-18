@@ -151,6 +151,7 @@ dl.info{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0
 .btn.ghost{border-color:transparent}.btn.ghost:hover:not(:disabled){border-color:var(--line)}
 input:hover:not(:focus):not(:disabled),select:hover,textarea:hover:not(:focus){border-color:color-mix(in srgb,var(--mute) 45%,var(--line))}
 select{font:inherit}
+.tznow{display:flex;flex-direction:column;gap:2px;margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--panel2);border:1px solid var(--line)}.tzbig{font-weight:700;font-size:18px}.linkbtn{background:none;border:0;padding:0;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .sel{width:100%;max-width:520px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);min-height:46px;font-size:16.5px}
 main>h1{margin:0 0 10px;padding:12px 0 8px;font-size:26px;letter-spacing:-.02em}
 nav.tabs button{position:relative;font-weight:500}
@@ -988,7 +989,7 @@ function tabAlerts() {
     stepper("Cleared when within (minutes)", s, "clear_minutes", 0, 60, "Send 'cleared up' when it's back within this of normal.", "s.clear"),
     stepper("Check every (minutes)", s, "poll_minutes", 1, 60, "How often to check during watch hours. TomTom's free plan allows 2,500 checks a day.", "s.poll"),
       h("div", { class: "estimate", id: "est", "aria-live": "polite" })),
-    h("div", { class: "card" }, field("Timezone", tzSelect(s), { hint: "Watch hours and summaries use this timezone.", err: "s.tz" })),
+    h("div", { class: "card" }, tzPicker(s)),
     daysOffCard());
 }
 async function loadHolidays(c) {
@@ -1060,6 +1061,46 @@ function tzSelect(s) {
     Object.keys(groups).sort().map(reg => h("optgroup", { label: reg }, groups[reg].map(z => opt(z, city(z))))));
   if (s.timezone) el.value = s.timezone;  // picks the "Common" entry when there is one
   return el;
+}
+// Timezone by state: most people know their state, not their timezone.
+// [state, main zone, optional second zone for states split in two, what that part is]
+const E = "America/New_York", C = "America/Chicago", M = "America/Denver", P = "America/Los_Angeles";
+const STATES = [["Alabama", C], ["Alaska", "America/Anchorage", "America/Adak", "Aleutian Islands"], ["Arizona", "America/Phoenix", M, "Navajo Nation"], ["Arkansas", C], ["California", P], ["Colorado", M], ["Connecticut", E], ["Delaware", E], ["District of Columbia", E],
+  ["Florida", E, C, "Panhandle, west of the Apalachicola River"], ["Georgia", E], ["Hawaii", "Pacific/Honolulu"], ["Idaho", M, P, "North Idaho (Panhandle)"], ["Illinois", C], ["Indiana", E, C, "Northwest and southwest corners (Gary, Evansville)"], ["Iowa", C],
+  ["Kansas", C, M, "Far west counties"], ["Kentucky", E, C, "Western Kentucky (Bowling Green, Paducah)"], ["Louisiana", C], ["Maine", E], ["Maryland", E], ["Massachusetts", E], ["Michigan", E, C, "Upper Peninsula, Wisconsin border"], ["Minnesota", C], ["Mississippi", C], ["Missouri", C], ["Montana", M],
+  ["Nebraska", C, M, "Western Nebraska (Panhandle)"], ["Nevada", P], ["New Hampshire", E], ["New Jersey", E], ["New Mexico", M], ["New York", E], ["North Carolina", E], ["North Dakota", C, M, "Southwest North Dakota"], ["Ohio", E], ["Oklahoma", C], ["Oregon", P, M, "Malheur County (Ontario)"],
+  ["Pennsylvania", E], ["Rhode Island", E], ["South Carolina", E], ["South Dakota", C, M, "Western South Dakota (Rapid City)"], ["Tennessee", C, E, "East Tennessee (Knoxville, Chattanooga)"], ["Texas", C, M, "El Paso area"], ["Utah", M], ["Vermont", E], ["Virginia", E], ["Washington", P],
+  ["West Virginia", E], ["Wisconsin", C], ["Wyoming", M], ["Puerto Rico", "America/Puerto_Rico"]];
+const TZ_NAMES = { [E]: "Eastern Time", [C]: "Central Time", [M]: "Mountain Time", [P]: "Pacific Time", "America/Phoenix": "Mountain Time, no daylight saving", "America/Anchorage": "Alaska Time", "America/Adak": "Hawaii–Aleutian Time", "Pacific/Honolulu": "Hawaii Time", "America/Puerto_Rico": "Atlantic Time" };
+const tzName = z => TZ_NAMES[z] || (z || "").replace(/_/g, " ");
+const tzNow = z => { try { return new Date().toLocaleTimeString("en-US", { timeZone: z, hour: "numeric", minute: "2-digit", hour12: true }); } catch { return ""; } };
+function tzPicker(s) {
+  const card = h("div", {});
+  let state = localStorage.getItem("headsup.state") || "";
+  if (state && !STATES.some(x => x[0] === state && (x[1] === s.timezone || x[2] === s.timezone))) state = "";
+  const outside = () => s.timezone && !STATES.some(x => x[1] === s.timezone || x[2] === s.timezone);
+  let showAll = outside();
+  const set = z => { s.timezone = z; changed(); draw(); };
+  const draw = () => {
+    const row = STATES.find(x => x[0] === state);
+    const stateSel = h("select", { class: "sel", "aria-label": "Your state", onchange: e => { state = e.target.value; localStorage.setItem("headsup.state", state); const r2 = STATES.find(x => x[0] === state); if (r2) set(r2[1]); else draw(); } },
+      h("option", { value: "" }, "Choose your state"), STATES.map(([n]) => h("option", { value: n, selected: n === state }, n)));
+    const part = row && row[2] && h("div", { class: "seg", style: "margin-top:8px", role: "group", "aria-label": "Which part of " + row[0] },
+      [[row[1], "Most of " + row[0]], [row[2], row[3]]].map(([z, l]) => h("button", { type: "button", "aria-pressed": String(s.timezone === z), onclick: () => set(z) }, l)));
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const now = s.timezone && h("div", { class: "tznow" }, h("span", { class: "tzbig" }, tzName(s.timezone)), h("span", { class: "muted" }, `It's ${tzNow(s.timezone)} there right now`));
+    card.replaceChildren(
+      h("div", { class: "field" }, h("label", {}, "Where do you live?"),
+        showAll ? tzSelect(s) : stateSel,
+        part,
+        h("div", { class: "hint" }, "Watch hours and summaries follow this. ",
+          h("button", { type: "button", class: "linkbtn", onclick: () => { showAll = !showAll; draw(); } }, showAll ? "Pick by US state instead" : "Outside the US?"),
+          here && here !== s.timezone ? [" · ", h("button", { type: "button", class: "linkbtn", onclick: () => { state = ""; showAll = !STATES.some(x => x[1] === here || x[2] === here); set(here); } }, `Use this device's (${tzName(here)})`)] : null),
+        errSpan("s.tz")),
+      now);
+  };
+  draw();
+  return card;
 }
 function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
 function backupsCard() {
