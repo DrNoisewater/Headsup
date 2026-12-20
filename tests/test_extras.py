@@ -45,7 +45,7 @@ def payload(**overrides):
     n = len(times)
     h = {"time": times, "weather_code": [0] * n, "temperature_2m": [30.0] * n,
          "precipitation_probability": [0] * n, "snowfall": [0] * n,
-         "precipitation": [0] * n}
+         "precipitation": [0] * n, "is_day": [0] * n, "wind_gusts_10m": [0] * n}
     for key, vals in overrides.items():
         for idx, v in vals.items():
             h[key][idx] = v
@@ -57,6 +57,15 @@ ARGS = (40.0, -75.0, "America/New_York")
 
 
 class WeatherTests(unittest.TestCase):
+    def test_sky_labels(self):
+        from datetime import time as t
+        sky = lambda **kw: Weather(fetch=lambda url: payload(**kw)).sky(*ARGS, NOW.date(), t(7), t(9), True)
+        self.assertEqual(sky(is_day={7: 1, 8: 1, 9: 1}), (0, "☀️"))
+        self.assertEqual(sky(), (0, "🌙"))  # no daylight in the data: before sunrise
+        self.assertEqual(sky(weather_code={8: 45}), (1, "🌁 Fog"))
+        self.assertEqual(sky(weather_code={8: 73}, wind_gusts_10m={8: 70}), (3, "❄️ Snow · 🌬️ Windy"))
+        self.assertEqual(sky(wind_gusts_10m={7: 130}), (5, "🌙 · 🌀 Hurricane winds"))
+
     def test_snow_warning(self):
         data = payload(weather_code={7: 73, 8: 73, 9: 73},
                        snowfall={7: 0.5, 8: 0.5, 9: 0.5},
