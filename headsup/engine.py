@@ -217,12 +217,15 @@ class Engine:
                 "drive": mins(c.best.travel_s) if c else None, "normally": mins(c.normal_s) if c else None,
                 "checked": c.when.isoformat(timespec="minutes") if c else None,
                 "sent": bool(self.store.get(f"day:{now.date().isoformat()}:wake:{person.name}"))}
+        buffer = int(self.store.get(f"day:{now.date().isoformat()}:early:{person.name}") or 0)
+        if buffer:  # asked for the night before, from the weather heads-up
+            plan.update(alarm=hhmm(usual - timedelta(minutes=buffer)), early=True, minutes_early=buffer)
         if c:
             leave = arrive - timedelta(seconds=c.best.travel_s)
             wake = (leave - timedelta(minutes=person.ready)).replace(second=0, microsecond=0)
             plan["leave_by"] = hhmm(leave)
             early = int((usual - wake).total_seconds() // 60)
-            if early >= self.WAKE_MARGIN:
+            if early >= self.WAKE_MARGIN and early > plan["minutes_early"]:
                 plan.update(alarm=hhmm(wake), early=True, minutes_early=early)
         return plan
 
@@ -301,7 +304,7 @@ class Engine:
         return min(w[0] for w in windows), max(t.arrive_by or w[1] for t, w in zip(trips, windows))
 
     def weather_info(self, person: Person, now: datetime) -> tuple[int, str] | None:
-        """(severity, text) for weather that could slow the drives this person is watching today, if any."""
+        """(severity, icons) for the weather during the drives this person is watching today. Severity 0 = fine."""
         if not (self.weather and self.cfg.settings.weather and "home" in self.coords):
             return None
         trips = self.trips_now(person, now)
@@ -309,8 +312,8 @@ class Engine:
             return None
         start, end = self._windows(person, now, trips)
         try:
-            return self.weather.hazard(*self.coords["home"], self.cfg.settings.timezone, now.date(), start, end,
-                                       self.fahrenheit())
+            return self.weather.sky(*self.coords["home"], self.cfg.settings.timezone, now.date(), start, end,
+                                    self.fahrenheit())
         except Exception:  # weather is a nice-to-have; never let it stop alerts
             log.exception("Weather lookup failed")
             return None
@@ -351,7 +354,13 @@ class Engine:
                 leave = hhmm(arrive - timedelta(seconds=usual))
             if self._name(t.route) not in [d[0] for d in drives]:
                 drives.append((self._name(t.route), leave))
-        self._send(person, cards.evening(wx, drives, bool(self.wake_trip(person, tmrw))))
+        wake_on = bool(self.wake_trip(person, tmrw))
+        card = cards.evening(wx, drives, wake_on)
+        if wake_on and s.public_url:
+            day = tmrw.date().isoformat()
+            card.actions.append(Action(f"⏰ Wake me {self.EARLY_MIN} min early",
+                                       self._signed_url("early", person, day), background=True))
+        self._send(person, card)
 
     # ------------------------------------------------------------------ tick
     def tick(self, now: datetime):
@@ -422,13 +431,34 @@ class Engine:
             self.store.put("snooze_secret", s)
         return s
 
-    def snooze_token(self, name: str, day: str) -> str:
-        return hmac.new(self._secret().encode(), f"{name}|{day}".encode(), hashlib.sha256).hexdigest()[:32]
+    def snooze_token(self, name: str, day: str, what: str = "snooze") -> str:
+        msg = f"{name}|{day}" if what == "snooze" else f"{name}|{day}|{what}"
+        return hmac.new(self._secret().encode(), msg.encode(), hashlib.sha256).hexdigest()[:32]
+
+    def _signed_url(self, what: str, person: Person, day: str) -> str:
+        from urllib.parse import urlencode
+        q = urlencode({"p": person.name, "d": day, "t": self.snooze_token(person.name, day, what)})
+        return f"{self.cfg.settings.public_url}/api/{what}?{q}"
 
     def snooze_url(self, person: Person, day: str) -> str:
-        from urllib.parse import urlencode
-        q = urlencode({"p": person.name, "d": day, "t": self.snooze_token(person.name, day)})
-        return f"{self.cfg.settings.public_url}/api/snooze?{q}"
+        return self._signed_url("snooze", person, day)
+
+    EARLY_MIN = 20  # the evening heads-up's "Wake me early" button
+
+    def wake_early(self, name: str, day: str, token: str) -> dict | None:
+        """From the evening heads-up: move that morning's wake-up EARLY_MIN earlier. None if the link is bad."""
+        person = next((p for p in self.cfg.people if p.name == name), None)
+        if not person or not hmac.compare_digest(self.snooze_token(name, day, "early"), str(token)):
+            return None
+        key = f"day:{day}:early:{person.name}"
+        with self.lock:
+            if not self.store.get(key):
+                self.store.put(key, self.EARLY_MIN)
+                at = datetime.combine(date.fromisoformat(day), person.wake_at) - timedelta(minutes=self.EARLY_MIN)
+                self._send(person, Card(f"⏰ Alarm set · {ampm(hhmm(at))} tomorrow",
+                                        f"{self.EARLY_MIN} min before your usual {ampm(person.wake_at)} · "
+                                        "earlier if traffic is slow", "low", "wake"))
+        return {"person": person.name, "minutes": self.EARLY_MIN}
 
     def snoozed(self, person: Person, day: str) -> bool:
         return bool(self.store.get(f"day:{day}:snooze:{person.name}"))
@@ -454,7 +484,7 @@ class Engine:
         slow = [c for c in mine if c.excess_min >= self.cfg.settings.alert_minutes]
         self.store.put(key, True)
         weather = self.weather_info(person, now)
-        if person.summary == "only_if_slow" and not slow and not weather:
+        if person.summary == "only_if_slow" and not slow and not (weather and weather[0] >= 1):
             return
         mine = sorted(mine, key=lambda c: c.best.travel_s)
         card = cards.summary([(self._name(c.place), c, self._my_leave(person, c, now)) for c in mine],
@@ -480,7 +510,7 @@ class Engine:
             self._send(person, cards.worse(name, c, leave, self.weather_info(person, now) if now else None), c.place, today)
             self.store.put(key, ex)
         elif ex <= s.clear_minutes:
-            self._send(person, cards.cleared(name, c, leave), c.place, today)
+            self._send(person, cards.cleared(name, c, leave, self.weather_info(person, now) if now else None), c.place, today)
             self.store.put(key, 0)
 
     def _admin_once(self, today: str, what: str, title: str, body: str):

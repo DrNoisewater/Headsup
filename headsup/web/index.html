@@ -225,6 +225,8 @@ nav.tabs button[aria-current=page]::before{width:4px;background:repeating-linear
 .chipx{font-variant-numeric:tabular-nums}
 
 /* Alert preview: a lock screen at dawn, with the real alert text */
+.pvwrap{display:grid;grid-template-columns:minmax(0,440px) 1fr;gap:22px;align-items:start}@media(max-width:900px){.pvwrap{grid-template-columns:1fr}}
+.legendx{display:flex;flex-wrap:wrap;gap:6px}.lg{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:99px;border:1px solid var(--line);background:var(--panel2);font-size:14.5px}.lg b{font-weight:400}
 .preview .pvhead{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
 .phone{margin-top:14px;max-width:440px;padding:22px 14px 16px;border-radius:30px;display:flex;flex-direction:column;gap:10px;
   background:linear-gradient(170deg,#1b2a52 0%,#3a3d6e 45%,#a35d4c 82%,#f0a24a 100%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 12px 34px rgba(0,0,0,.35);position:relative;overflow:hidden}
@@ -1153,10 +1155,10 @@ function daysOffCard() {
     h("div", { class: "muted small" }, "No alerts or summaries on these days. One-off trips still run."),
     field("Skip public holidays", sel), holsList(),
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Extra days off (whole household)"), chips, h("div", { class: "inline", style: "margin-top:8px" }, dIn, addBtn), h("div", { class: "hint" }, "For example an office closure. Past dates are dropped when you save.")),
-    toggle("Weather that affects driving", s.weather, v => { s.weather = v; render(); }),
-    h("div", { class: "hint", style: "margin-top:-6px" }, "Only when it could slow you down (storms, ice, snow, heavy rain, fog) during your drive: one line at the bottom of summaries, alerts and wake-ups. Snow, ice and storms also show in the title. Clear days stay quiet. Uses open-meteo.com, free."),
+    toggle("Weather icons", s.weather, v => { s.weather = v; render(); }),
+    h("div", { class: "hint", style: "margin-top:-6px" }, "An icon for the weather during your drive (☀️ 🌧️ 🌫️ ❄️ …) next to the drive time. No text. Uses open-meteo.com, free."),
     s.weather && toggle("Evening heads-up for snow, ice and storms", s.evening_heads_up, v => { s.evening_heads_up = v; render(); }),
-    s.weather && s.evening_heads_up && field("Heads-up time", textIn(s, "evening_at", { type: "time" }), { hint: "The night before a drive, only if snow, ice or storms are forecast for it." }));
+    s.weather && s.evening_heads_up && field("Heads-up time", textIn(s, "evening_at", { type: "time" }), { hint: "The night before a drive, only if snow, ice or storms are forecast for it. People with wake-up on get a Wake me 20 min early button (needs the Headsup address for phones, on the Notifications tab)." }));
 }
 
 /* ---------- Notifications tab ---------- */
@@ -1183,12 +1185,13 @@ function tabNotify() {
 /* A phone-style preview, built by the same server code that writes real alerts */
 function previewCard() {
   const d = S.draft, box = h("div", { class: "phone", "aria-live": "polite" }, h("div", { class: "skel" }), h("div", { class: "skel" }));
-  const pl = d.places.find(p => p.name.trim()), place = pl ? pl.name.trim() : "Work";
+  const pl = d.places.find(p => p.name.trim()), place = pl ? pl.name.trim() : "Work", legend = h("div", { class: "legendx" });
   api("/api/preview?" + new URLSearchParams({ place, url: d.settings.public_url.trim() })).then(r => {
     box.replaceChildren(...(r.ok ? r.data.cards.map(noteEl) : [h("div", { class: "hint" }, "Preview isn't available right now.")]));
+    if (r.ok) legend.replaceChildren(...r.data.legend.map(([i, t]) => h("span", { class: "lg" }, h("b", { "aria-hidden": "true" }, i), t)));
   });
   return h("div", { class: "card preview" }, h("div", { class: "pvhead" }, h("h2", {}, "How alerts look"), h("span", { class: "badge neutral" }, "Live preview")),
-    h("p", { class: "muted small", style: "margin:2px 0 0" }, "The title says what to do: green is normal, amber is a little slow, red means leave early. The first line has the numbers; the rest only shows when you expand it. Tap one here to expand it."), box);
+    h("p", { class: "muted small", style: "margin:2px 0 0" }, "The title says what to do: green is normal, amber is a little slow, red means leave early. Below it: the drive time, then icons for what's on the road and the weather during your drive. Tap one here to expand it."), h("div", { class: "pvwrap" }, box, h("div", {}, h("div", { class: "lbl", style: "margin-top:14px" }, "What the icons mean"), legend)));
 }
 function noteEl(n) {
   const sig = n.title.match(/^\S+/)[0], tone = { "🟢": "ok", "🟡": "warn", "🔴": "bad", "🔺": "bad", "⏰": "bad", "💤": "calm", "🚨": "warn", "❄️": "warn", "🧊": "warn", "⛈️": "warn" }[sig] || "calm";
