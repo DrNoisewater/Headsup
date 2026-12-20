@@ -61,6 +61,32 @@ def _category(code, snowfall, precip):
     return 0
 
 
+GUSTY_KMH = 60       # strong enough to push a car around
+HURRICANE_KMH = 118  # hurricane-force
+
+
+def _icon(code, snowfall, precip, is_day):
+    """(rank, icon) for one hour: higher rank = worse for driving."""
+    cat = _category(code, snowfall, precip)
+    if cat:
+        return cat + 4, {5: "⛈️", 4: "🧊", 3: "❄️", 2: "🌧️", 1: "🌫️"}[cat]
+    if code in (61, 63, 80, 81):
+        return 4, "🌧️"
+    if code in (51, 53, 55):
+        return 3, "🌦️"
+    if code == 3:
+        return 2, "☁️"
+    if code == 2:
+        return 1, "⛅"
+    return 0, "🌙" if is_day == 0 else "☀️"
+
+
+# Every icon a notification can show, for the legend on the settings page
+LEGEND = [("☀️", "Clear"), ("🌙", "Clear night"), ("⛅", "Partly cloudy"), ("☁️", "Cloudy"), ("🌦️", "Drizzle"),
+          ("🌧️", "Rain"), ("❄️", "Snow"), ("🧊", "Ice"), ("⛈️", "Storms"), ("🌫️", "Fog"), ("💨", "Strong wind"),
+          ("🌀", "Hurricane-force wind")]
+
+
 class Weather:
     def __init__(self, timeout=10, fetch=None):
         self.timeout = timeout
@@ -82,7 +108,7 @@ class Weather:
                 return hit[1]
             query = urllib.parse.urlencode({
                 "latitude": key[0], "longitude": key[1],
-                "hourly": "weather_code,temperature_2m,precipitation_probability,snowfall,precipitation",
+                "hourly": "weather_code,temperature_2m,precipitation_probability,snowfall,precipitation,is_day,wind_gusts_10m",
                 "timezone": tz, "forecast_days": 2,
                 "temperature_unit": "fahrenheit" if fahrenheit else "celsius",
             })
@@ -114,8 +140,13 @@ class Weather:
             return None
 
     def _warning(self, data, now, start, end):
+        hit = self._hazard(data, now.date(), start, end)
+        return hit[1] if hit else None
+
+    def _hazard(self, data, day, start, end):
+        """(severity, text) for the worst weather on `day` between start and end, or None. Severity as _category."""
         found = {}  # category -> list of (hour, probability)
-        for h, i in self._hours(data, now.date()):
+        for h, i in self._hours(data, day):
             if not (start.hour <= h <= end.hour):
                 continue
             cat = _category(self._get(data, "weather_code", i),
@@ -133,21 +164,51 @@ class Weather:
         likely = max(p for _, p in hrs) >= LIKELY_PCT
         word = "likely" if likely else "possible"
         if cat == 5:
-            return "Thunderstorms " + span
+            return cat, "Thunderstorms " + span
         if cat == 4:
-            return "Freezing rain %s %s" % (word, span)
+            return cat, "Freezing rain %s %s" % (word, span)
         if cat == 3:
-            return "Snow %s %s" % (word, span)
+            return cat, "Snow %s %s" % (word, span)
         if cat == 2:
-            return "Heavy rain %s %s" % (word, span)
-        return ("Fog early, " if first < 9 and first != last else "Fog ") + span
+            return cat, "Heavy rain %s %s" % (word, span)
+        return cat, ("Fog early, " if first < 9 and first != last else "Fog ") + span
 
     def warning(self, lat, lon, tz, now, start, end, fahrenheit):
+        hit = self.hazard(lat, lon, tz, now.date(), start, end, fahrenheit)
+        return hit[1] if hit else None
+
+    def hazard(self, lat, lon, tz, day, start, end, fahrenheit):
+        """(severity, text) for driving-relevant weather on `day` (today or tomorrow) between start and end."""
         data = self._data(lat, lon, tz, fahrenheit)
         if data is None:
             return None
         try:
-            return self._warning(data, now, start, end)
+            return self._hazard(data, day, start, end)
+        except Exception as exc:
+            log.warning("Weather parse failed: %s", exc)
+            return None
+
+    def sky(self, lat, lon, tz, day, start, end, fahrenheit):
+        """(severity 0-5, icons) for the drive window: the worst condition, plus wind if it's gusty.
+        Severity as _category (0 = nothing that slows a drive); strong wind counts as 2, hurricane-force as 5."""
+        data = self._data(lat, lon, tz, fahrenheit)
+        if data is None:
+            return None
+        try:
+            hours = [i for h, i in self._hours(data, day) if start.hour <= h <= end.hour]
+            if not hours:
+                return None
+            g = lambda name, i: self._get(data, name, i)
+            ranked = [(_icon(g("weather_code", i), g("snowfall", i), g("precipitation", i), g("is_day", i)), i)
+                      for i in hours]
+            (rank, icon), _ = max(ranked, key=lambda x: x[0][0])
+            sev = max(rank - 4, 0)
+            gust = max((g("wind_gusts_10m", i) or 0) for i in hours)
+            if gust >= HURRICANE_KMH:
+                return 5, icon + " 🌀"
+            if gust >= GUSTY_KMH:
+                return max(sev, 2), icon + " 💨"
+            return sev, icon
         except Exception as exc:
             log.warning("Weather parse failed: %s", exc)
             return None

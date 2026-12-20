@@ -78,6 +78,11 @@ class Person:
     wake_at: time | None = None  # usual alarm time
     ready: int = 25              # minutes needed between waking and leaving
     phone: str = "android"       # "android" or "iphone": decides how the wake-up is set up
+    maps: str = ""               # "google", "apple" or "waze" for Directions; "" picks by phone
+
+    @property
+    def maps_app(self) -> str:
+        return self.maps or ("apple" if self.phone == "iphone" else "google")
 
     def paused(self, day: date) -> bool:
         return bool(self.paused_until) and day <= self.paused_until
@@ -99,6 +104,9 @@ class Settings:
     holidays: str = ""             # "", "US", "UK" or "CA": skip weekly trips on public holidays
     days_off: list = field(default_factory=list)  # extra whole-household days off, "YYYY-MM-DD"
     weather: bool = True           # add a weather line to summaries and alerts
+    evening_heads_up: bool = True  # the night before: warn about snow, ice or storms during tomorrow's drive
+    evening_at: str = "20:00"
+    public_url: str = ""           # this page's address as phones reach it: lets alert buttons (Snooze, Details) work
 
 
 @dataclass
@@ -239,6 +247,11 @@ def parse(raw: dict) -> Config:
         raise ConfigError("days_off must be a list of dates")
     settings.days_off = [_date(d, "A day off").isoformat() for d in settings.days_off]
     settings.weather = bool(settings.weather)
+    settings.evening_heads_up = bool(settings.evening_heads_up)
+    settings.evening_at = _time(str(settings.evening_at or "20:00"), "evening_at").strftime("%H:%M")
+    settings.public_url = str(settings.public_url or "").strip().rstrip("/")
+    if settings.public_url and not settings.public_url.startswith(("http://", "https://")):
+        raise ConfigError("public_url must start with http:// or https://")
     try:
         from zoneinfo import ZoneInfo
         ZoneInfo(settings.timezone)
@@ -312,9 +325,12 @@ def parse(raw: dict) -> Config:
             wake_at=_time(p.get("wake_at") or "07:00", f"{name} wake_at"),
             ready=p.get("ready", 25),
             phone=p.get("phone", "android"),
+            maps=p.get("maps", ""),
         )
         if person.phone not in ("android", "iphone"):
             raise ConfigError(f"{name}: phone must be android or iphone")
+        if person.maps not in ("", "google", "apple", "waze"):
+            raise ConfigError(f"{name}: maps must be google, apple or waze")
         if not isinstance(person.ready, int) or isinstance(person.ready, bool) or not 5 <= person.ready <= 180:
             raise ConfigError(f"{name}: getting-ready time must be 5 to 180 minutes")
         if not person.ntfy_topic and not person.email:

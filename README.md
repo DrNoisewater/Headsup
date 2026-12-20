@@ -14,15 +14,19 @@ with what's causing it, a faster way, and how much earlier to leave.
 ## What you get
 
 ```
-⚠️ Mason: +12 min
-52 min right now (normally 40).
-Cause: a crash on I-275 (+12 min).
-Fastest way now: via I-275 & I-71.
-Other option: via OH-32, 65 min.
-Leave about 12 min earlier than usual.
+🔴 Mason +12 min · leave by 7:08 AM
+52 min · usually 40 · 💥 ❄️
+[ Directions ]  [ Snooze today ]  [ Details ]
 ```
 
-It follows up with **🔺 getting worse** if the delay grows by 5+ more minutes, and **✅ cleared up** when it's back to normal.
+Titles work like a traffic light: 🟢 normal, 🟡 a little slow, 🔴 leave early. The title says what to do,
+and one line below has the drive time plus icons: what's on the road (💥 crash, 🚧 roadwork, ⛔ closed, ⚠️ object or hazard,
+🚗 stalled vehicle, 🚑 emergency) and the weather during your drive (☀️ 🌙 ⛅ ☁️ 🌦️ 🌧️ ❄️ 🧊 ⛈️ 🌫️, plus 💨 or 🌀 for strong wind).
+Headsup isn't a map: tap an alert for directions in Google Maps, Apple Maps or Waze. **Snooze today** stops alerts until tomorrow.
+It follows up with **🔺 now +N min** if the delay grows by 5+ more minutes, and **🟢 cleared up** when it's back to normal.
+If snow, ice or storms are forecast for tomorrow's drive, you get a heads-up the evening before, with a
+**Wake me 20 min early** button when your wake-up is on (Android and iPhone).
+The Notifications tab on the settings page shows a live preview of every kind of alert and what each icon means.
 The morning summary (07:30 by default) lists every place, so it doesn't matter which store you're working at that day.
 
 ## Setup (about 15 minutes)
@@ -77,9 +81,12 @@ Status page: `http://<server>:8095` (it also works over Tailscale).
 | `paused_until` | | per person: no alerts until after this date (vacation, sick day) |
 | `wake`, `wake_at`, `ready` | off, 07:00, 25 | per person: wake up early when traffic means leaving sooner (needs an arrive-by trip) |
 | `phone` | android | per person: `android` rings through Do Not Disturb via ntfy; `iphone` uses a Shortcut that sets a Clock alarm (steps on the settings page) |
+| `maps` | auto | per person: which app Directions opens (`google`, `apple` or `waze`; auto picks by phone) |
+| `public_url` | | this page's address as your phone reaches it (for example over Tailscale). Adds **Snooze today** and **Details** buttons to alerts |
 | `holidays` | US | skip weekly trips on public holidays (`US`, `UK`, `CA` or `""`) |
 | `days_off` | | extra household days off |
-| `weather` | true | adds a weather line ("Snow likely 7–9am") from open-meteo.com |
+| `weather` | true | an icon for the weather during your drive (☀️ 🌧️ 🌫️ ❄️ …). Fog, rain, snow, ice, storms or strong wind also make "only if slow" people get the summary. From open-meteo.com |
+| `evening_heads_up`, `evening_at` | true, 20:00 | the night before a drive, a heads-up if snow, ice or storms are forecast for it, with a **Wake me 20 min early** button (needs wake-up on and `public_url`) |
 | `summary_at` | 07:30 | morning summary time |
 | `summary` | always | `always`, `only_if_slow`, or `off` |
 | `alert_minutes` | 8 | how much slower than normal counts as slow |
