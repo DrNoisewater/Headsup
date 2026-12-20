@@ -15,13 +15,14 @@ with what's causing it, a faster way, and how much earlier to leave.
 
 ```
 🔴 Mason +12 min · leave by 7:08 AM
-52 min · usually 40 · 💥 ❄️
+52 min · usually 40 · 💥 Crash · ❄️ Snow
 [ Directions ]  [ Snooze today ]  [ Details ]
 ```
 
 Titles work like a traffic light: 🟢 normal, 🟡 a little slow, 🔴 leave early. The title says what to do,
-and one line below has the drive time plus icons: what's on the road (💥 crash, 🚧 roadwork, ⛔ closed, ⚠️ object or hazard,
-🚗 stalled vehicle, 🚑 emergency) and the weather during your drive (☀️ 🌙 ⛅ ☁️ 🌦️ 🌧️ ❄️ 🧊 ⛈️ 🌫️, plus 💨 or 🌀 for strong wind).
+and one line below has the drive time, then what's going on as an icon and one word: what's on the road
+(💥 Crash, 🚧 Roadwork, ⛔ Closed, ⚠️ Hazard, 🚗 Stalled car, 🚑 Emergency, 🏟️ Event) and the weather during your drive
+(🌁 Fog, 🌦️ Drizzle, 🌧️ Rain, ❄️ Snow, 🧊 Ice, ⛈️ Storms, 🌬️ Windy, 🌀 Hurricane winds). Fine weather is just an icon (☀️ 🌙 ⛅ ☁️).
 Headsup isn't a map: tap an alert for directions in Google Maps, Apple Maps or Waze. **Snooze today** stops alerts until tomorrow.
 It follows up with **🔺 now +N min** if the delay grows by 5+ more minutes, and **🟢 cleared up** when it's back to normal.
 If snow, ice or storms are forecast for tomorrow's drive, you get a heads-up the evening before, with a
@@ -85,7 +86,7 @@ Status page: `http://<server>:8095` (it also works over Tailscale).
 | `public_url` | | this page's address as your phone reaches it (for example over Tailscale). Adds **Snooze today** and **Details** buttons to alerts |
 | `holidays` | US | skip weekly trips on public holidays (`US`, `UK`, `CA` or `""`) |
 | `days_off` | | extra household days off |
-| `weather` | true | an icon for the weather during your drive (☀️ 🌧️ 🌫️ ❄️ …). Fog, rain, snow, ice, storms or strong wind also make "only if slow" people get the summary. From open-meteo.com |
+| `weather` | true | the weather during your drive: an icon when it's fine (☀️ ⛅ ☁️), an icon and one word when it could slow you down (🌁 Fog, 🌧️ Rain, ❄️ Snow, …). Those also make "only if slow" people get the summary. From open-meteo.com |
 | `evening_heads_up`, `evening_at` | true, 20:00 | the night before a drive, a heads-up if snow, ice or storms are forecast for it, with a **Wake me 20 min early** button (needs wake-up on and `public_url`) |
 | `summary_at` | 07:30 | morning summary time |
 | `summary` | always | `always`, `only_if_slow`, or `off` |

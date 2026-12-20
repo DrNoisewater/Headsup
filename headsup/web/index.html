@@ -631,7 +631,7 @@ function renderStatus() {
   if (S.statusErr) kids.push(h("div", { class: "banner bad" }, "Can't read status right now."));
   if (d) {
     const w = d.weather, chips = [h("span", { class: "chipx" }, icon("cal"), new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }))];
-    if (w) chips.push(h("span", { class: "chipx" }, h("span", { "aria-hidden": "true" }, ({ clear: "☀️", cloud: "⛅", fog: "🌫️", rain: "🌧️", snow: "🌨️", ice: "🧊", storm: "⛈️" })[w.icon] || ""), [w.temp != null ? `${w.temp}${w.unit || ""}` : "", w.text].filter(Boolean).join(" · "), w.high != null && w.low != null ? h("span", { class: "muted small" }, `H ${w.high} · L ${w.low}`) : null));
+    if (w) chips.push(h("span", { class: "chipx" }, h("span", { "aria-hidden": "true" }, ({ clear: "☀️", cloud: "⛅", fog: "🌁", rain: "🌧️", snow: "🌨️", ice: "🧊", storm: "⛈️" })[w.icon] || ""), [w.temp != null ? `${w.temp}${w.unit || ""}` : "", w.text].filter(Boolean).join(" · "), w.high != null && w.low != null ? h("span", { class: "muted small" }, `H ${w.high} · L ${w.low}`) : null));
     if (d.holiday) chips.push(h("span", { class: "chipx warn" }, "Day off: " + d.holiday));
     if (d.paused && d.paused.length) chips.push(h("span", { class: "chipx warn" }, "Paused: " + d.paused.join(", ")));
     (d.wake || []).forEach(w => chips.push(h("span", { class: "chipx" + (w.early ? " warn" : ""), title: w.early ? `Leave by ${w.leave_text} for ${w.place}` : "" },
@@ -1156,7 +1156,7 @@ function daysOffCard() {
     field("Skip public holidays", sel), holsList(),
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Extra days off (whole household)"), chips, h("div", { class: "inline", style: "margin-top:8px" }, dIn, addBtn), h("div", { class: "hint" }, "For example an office closure. Past dates are dropped when you save.")),
     toggle("Weather icons", s.weather, v => { s.weather = v; render(); }),
-    h("div", { class: "hint", style: "margin-top:-6px" }, "An icon for the weather during your drive (☀️ 🌧️ 🌫️ ❄️ …) next to the drive time. No text. Uses open-meteo.com, free."),
+    h("div", { class: "hint", style: "margin-top:-6px" }, "The weather during your drive, next to the drive time: just an icon when it's fine (☀️ ⛅ ☁️), an icon and one word when it could slow you down (🌁 Fog, 🌧️ Rain, ❄️ Snow, 🧊 Ice, ⛈️ Storms, 🌬️ Windy). Uses open-meteo.com, free."),
     s.weather && toggle("Evening heads-up for snow, ice and storms", s.evening_heads_up, v => { s.evening_heads_up = v; render(); }),
     s.weather && s.evening_heads_up && field("Heads-up time", textIn(s, "evening_at", { type: "time" }), { hint: "The night before a drive, only if snow, ice or storms are forecast for it. People with wake-up on get a Wake me 20 min early button (needs the Headsup address for phones, on the Notifications tab)." }));
 }
@@ -1191,7 +1191,7 @@ function previewCard() {
     if (r.ok) legend.replaceChildren(...r.data.legend.map(([i, t]) => h("span", { class: "lg" }, h("b", { "aria-hidden": "true" }, i), t)));
   });
   return h("div", { class: "card preview" }, h("div", { class: "pvhead" }, h("h2", {}, "How alerts look"), h("span", { class: "badge neutral" }, "Live preview")),
-    h("p", { class: "muted small", style: "margin:2px 0 0" }, "The title says what to do: green is normal, amber is a little slow, red means leave early. Below it: the drive time, then icons for what's on the road and the weather during your drive. Tap one here to expand it."), h("div", { class: "pvwrap" }, box, h("div", {}, h("div", { class: "lbl", style: "margin-top:14px" }, "What the icons mean"), legend)));
+    h("p", { class: "muted small", style: "margin:2px 0 0" }, "The title says what to do: green is normal, amber is a little slow, red means leave early. Below it: the drive time, then anything that could slow you down as an icon and one word (💥 Crash, 🌁 Fog). Fine weather is just an icon. Tap one here to expand it."), h("div", { class: "pvwrap" }, box, h("div", {}, h("div", { class: "lbl", style: "margin-top:14px" }, "What the icons mean"), legend)));
 }
 function noteEl(n) {
   const sig = n.title.match(/^\S+/)[0], tone = { "🟢": "ok", "🟡": "warn", "🔴": "bad", "🔺": "bad", "⏰": "bad", "💤": "calm", "🚨": "warn", "❄️": "warn", "🧊": "warn", "⛈️": "warn" }[sig] || "calm";

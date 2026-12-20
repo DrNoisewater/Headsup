@@ -66,14 +66,15 @@ HURRICANE_KMH = 118  # hurricane-force
 
 
 def _icon(code, snowfall, precip, is_day):
-    """(rank, icon) for one hour: higher rank = worse for driving."""
+    """(rank, label) for one hour: higher rank = worse for driving.
+    Problems get an icon plus one word, so they read at a glance on any phone; fine weather is just an icon."""
     cat = _category(code, snowfall, precip)
     if cat:
-        return cat + 4, {5: "⛈️", 4: "🧊", 3: "❄️", 2: "🌧️", 1: "🌫️"}[cat]
+        return cat + 4, {5: "⛈️ Storms", 4: "🧊 Ice", 3: "❄️ Snow", 2: "🌧️ Rain", 1: "🌁 Fog"}[cat]
     if code in (61, 63, 80, 81):
-        return 4, "🌧️"
+        return 4, "🌧️ Rain"
     if code in (51, 53, 55):
-        return 3, "🌦️"
+        return 3, "🌦️ Drizzle"
     if code == 3:
         return 2, "☁️"
     if code == 2:
@@ -81,10 +82,12 @@ def _icon(code, snowfall, precip, is_day):
     return 0, "🌙" if is_day == 0 else "☀️"
 
 
+WINDY, HURRICANE = "🌬️ Windy", "🌀 Hurricane winds"
+
 # Every icon a notification can show, for the legend on the settings page
 LEGEND = [("☀️", "Clear"), ("🌙", "Clear night"), ("⛅", "Partly cloudy"), ("☁️", "Cloudy"), ("🌦️", "Drizzle"),
-          ("🌧️", "Rain"), ("❄️", "Snow"), ("🧊", "Ice"), ("⛈️", "Storms"), ("🌫️", "Fog"), ("💨", "Strong wind"),
-          ("🌀", "Hurricane-force wind")]
+          ("🌧️", "Rain"), ("❄️", "Snow"), ("🧊", "Ice"), ("⛈️", "Storms"), ("🌁", "Fog"), ("🌬️", "Windy"),
+          ("🌀", "Hurricane winds")]
 
 
 class Weather:
@@ -189,7 +192,7 @@ class Weather:
             return None
 
     def sky(self, lat, lon, tz, day, start, end, fahrenheit):
-        """(severity 0-5, icons) for the drive window: the worst condition, plus wind if it's gusty.
+        """(severity 0-5, label) for the drive window: the worst condition, plus wind if it's gusty.
         Severity as _category (0 = nothing that slows a drive); strong wind counts as 2, hurricane-force as 5."""
         data = self._data(lat, lon, tz, fahrenheit)
         if data is None:
@@ -205,9 +208,9 @@ class Weather:
             sev = max(rank - 4, 0)
             gust = max((g("wind_gusts_10m", i) or 0) for i in hours)
             if gust >= HURRICANE_KMH:
-                return 5, icon + " 🌀"
+                return 5, f"{icon} · {HURRICANE}"
             if gust >= GUSTY_KMH:
-                return max(sev, 2), icon + " 💨"
+                return max(sev, 2), f"{icon} · {WINDY}"
             return sev, icon
         except Exception as exc:
             log.warning("Weather parse failed: %s", exc)

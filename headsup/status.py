@@ -291,7 +291,7 @@ class App:
         calm = {"leave_by": "08:00", "arrive_by": "08:30", "usual_leave": "08:01"}
         out = [("Evening heads-up", cards.evening((3, "Snow likely 6–9am"), [(place, "08:01")], True)),
                ("Morning summary", cards.summary([(place, check(fast), calm)], alert, (0, "☀️"))),
-               ("Slow traffic", cards.slow(place, check(slow, back), leave, (1, "🌫️"))),
+               ("Slow traffic", cards.slow(place, check(slow, back), leave, (1, "🌁 Fog"))),
                ("Cleared up", cards.cleared(place, check(fast), calm, (0, "⛅"))),
                ("Snoozed", cards.snoozed())]
         acts = lambda c: (["Directions"] if c.kind not in ("snooze", "weather") else []) + \

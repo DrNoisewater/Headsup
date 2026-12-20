@@ -137,13 +137,13 @@ class EngineTest(unittest.TestCase):
         self.assertIn("🟢 Mason cleared up · 41 min", t)
         self.assertEqual(len(t), 4)
         alert = next(s for s in self.n.sent if s[1] == "🔴 Mason +12 min · leave 12 min early")
-        self.assertEqual(alert[2], "52 min · usually 40 · 💥")
+        self.assertEqual(alert[2], "52 min · usually 40 · 💥 Crash")
         self.assertEqual(alert[3], "high")
 
     def test_slow_at_summary_time_no_double_alert(self):
         self.run_morning("2026-12-17", changes={"07:30": {"beechmont": 45}})  # +15 right at summary time
         self.assertEqual(self.titles("Wife"), ["🔴 Heads up: Beechmont +15 min · leave 15 min early"])
-        self.assertIn("Beechmont 45 min (+15) · 💥", self.n.sent[-1][2] if self.n.sent[-1][0] == "Wife"
+        self.assertIn("Beechmont 45 min (+15) · 💥 Crash", self.n.sent[-1][2] if self.n.sent[-1][0] == "Wife"
                       else next(s[2] for s in self.n.sent if s[0] == "Wife"))
 
     def test_small_wobble_no_alert(self):
@@ -210,14 +210,14 @@ class CardsTest(unittest.TestCase):
         from headsup import cards
         c = self.check(42, 44)
         c.best.holdups = [Holdup("I-71", "a crash", 600), Holdup("I-71", "a hazard", 120), Holdup("US-22", "a crash", 60)]
-        self.assertEqual(cards.slow("Work", c, None, (1, "🌫️")).body, "42 min · usually 30 · 💥 ⚠️ 🌫️")
+        self.assertEqual(cards.slow("Work", c, None, (1, "🌁 Fog")).body, "42 min · usually 30 · 💥 Crash · 🌁 Fog")
 
     def test_many_places_get_a_signal_each(self):
         from headsup import cards
         c = cards.summary([("Gym", self.check(31), {"leave_by": "07:00", "arrive_by": "07:30"}),
-                           ("Work", self.check(45), None)], 8, (1, "🌫️"))
+                           ("Work", self.check(45), None)], 8, (1, "🌁 Fog"))
         self.assertEqual(c.title, "🔴 Heads up: Work +15 min · leave 15 min early")
-        self.assertEqual(c.body, "🟢 Gym 31 min · leave 7:00 AM · 🌫️\n🔴 Work 45 min (+15)")
+        self.assertEqual(c.body, "🟢 Gym 31 min · leave 7:00 AM · 🌁 Fog\n🔴 Work 45 min (+15)")
 
 
 class FakeWeather:
@@ -247,12 +247,12 @@ class WeatherInAlertsTest(EngineTest):
         self.assertEqual(self.titles("Wife"), [])  # only_if_slow: sunshine isn't news
 
     def test_bad_weather_icons_in_alerts(self):
-        self.w.icons[date(2026, 12, 17)] = (3, "❄️ 💨")
+        self.w.icons[date(2026, 12, 17)] = (3, "❄️ Snow · 🌬️ Windy")
         self.run_morning("2026-12-17", changes={"07:50": {"mason": 52}})
-        self.assertEqual(self.n.sent[0][1:3], ("🟢 All clear", "Mason 40 min · ❄️ 💨"))
+        self.assertEqual(self.n.sent[0][1:3], ("🟢 All clear", "Mason 40 min · ❄️ Snow · 🌬️ Windy"))
         self.assertEqual(self.titles("Wife"), ["🟢 All clear"])  # only_if_slow, but snow counts
         alert = next(s for s in self.n.sent if s[1] == "🔴 Mason +12 min · leave 12 min early")
-        self.assertEqual(alert[2], "52 min · usually 40 · 💥 ❄️ 💨")
+        self.assertEqual(alert[2], "52 min · usually 40 · 💥 Crash · ❄️ Snow · 🌬️ Windy")
 
     def test_evening_heads_up_for_snow_only(self):
         self.w.by_day[date(2026, 12, 17)] = (3, "Snow likely 6–9am")

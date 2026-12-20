@@ -3,11 +3,12 @@
 Every notification follows the same shape, built to be read at a glance:
 
     title:  <signal> <place> <change> · <what to do>        🔴 Work +14 min · leave by 7:38 AM
-    line 1: the numbers, then icons for what's going on      42 min · usually 28 · 💥 🌫️
+    line 1: the numbers, then what's going on                42 min · usually 28 · 💥 Crash · 🌁 Fog
 
 Signals work like a traffic light: 🟢 normal, 🟡 a little slow, 🔴 slow enough to act on.
-Icons replace words: what's on the road (💥 crash, 🚧 roadwork, ⚠️ object or hazard, ...) and the weather
-during the drive (☀️ 🌧️ 🌫️ ❄️ ...). Headsup isn't a map: routes and road names are left to the maps app,
+Problems are an icon plus one word, so they read the same on every phone: what's on the road (💥 Crash,
+🚧 Roadwork, ⚠️ Hazard, ...) and the weather during the drive (🌁 Fog, 🌧️ Rain, ❄️ Snow, ...). Fine weather is
+just an icon (☀️ ⛅ ☁️ 🌙). Headsup isn't a map: routes and road names are left to the maps app,
 one tap away.
 """
 
@@ -20,12 +21,13 @@ from urllib.parse import quote
 GREEN, AMBER, RED = "🟢", "🟡", "🔴"
 WORSE, WAKE, SNOOZE, ADMIN = "🔺", "⏰", "💤", "🚨"
 
-# What's holding traffic up, as an icon (from TomTom's incident types)
-ROAD = {"a crash": "💥", "roadwork": "🚧", "a lane closure": "🚧", "a road closure": "⛔", "a hazard": "⚠️",
-        "a disabled vehicle": "🚗", "an emergency": "🚑", "an event": "🎟️"}
+# What's holding traffic up: an icon plus one word, so it reads at a glance on any phone
+ROAD = {"a crash": "💥 Crash", "roadwork": "🚧 Roadwork", "a lane closure": "🚧 Lane closed", "a road closure": "⛔ Closed",
+        "a hazard": "⚠️ Hazard", "a disabled vehicle": "🚗 Stalled car", "an emergency": "🚑 Emergency",
+        "an event": "🏟️ Event"}
 ROAD_LEGEND = [("💥", "Crash"), ("🚧", "Roadwork or lane closed"), ("⛔", "Road closed"), ("⚠️", "Object or hazard on the road"),
-               ("🚗", "Stalled vehicle"), ("🚑", "Emergency"), ("🎟️", "Event traffic")]
-SKY = {5: "⛈️", 4: "🧊", 3: "❄️", 2: "🌧️", 1: "🌫️"}  # weather severity (headsup.weather._category)
+               ("🚗", "Stalled car"), ("🚑", "Emergency"), ("🏟️", "Event traffic")]
+SKY = {5: "⛈️", 4: "🧊", 3: "❄️", 2: "🌧️", 1: "🌁"}  # weather severity (headsup.weather._category)
 
 # Shown beside each notification on Android (ntfy downloads it; iPhone always shows the ntfy icon).
 ICON_URL = "https://raw.githubusercontent.com/DrNoisewater/Headsup/main/headsup/web/icon-day.png"
@@ -80,17 +82,12 @@ def _todo(c, leave: dict | None) -> str:
 
 
 def _road(c) -> str:
-    """Icons for what's on the road, worst first, at most two."""
-    seen = []
-    for h in c.best.holdups:
-        icon = ROAD.get(h.what)
-        if icon and icon not in seen:
-            seen.append(icon)
-    return " ".join(seen[:2])
+    """The worst thing on the road, as icon + word ('💥 Crash'), if TomTom says what it is."""
+    return next((ROAD[h.what] for h in c.best.holdups if h.what in ROAD), "")
 
 
 def _icons(c, wx) -> str:
-    return " ".join(x for x in (_road(c) if c else "", wx[1] if wx else "") if x)
+    return " · ".join(x for x in (_road(c) if c else "", wx[1] if wx else "") if x)
 
 
 def _with(text: str, icons: str) -> str:
