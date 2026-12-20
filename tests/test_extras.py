@@ -56,6 +56,12 @@ NOW = datetime(2026, 12, 17, 6, 30)
 ARGS = (40.0, -75.0, "America/New_York")
 
 
+def text(w, start, end):
+    """The words of the worst weather today between start and end, or None."""
+    hit = w.hazard(*ARGS, NOW.date(), start, end, True)
+    return hit[1] if hit else None
+
+
 class WeatherTests(unittest.TestCase):
     def test_sky_labels(self):
         from datetime import time as t
@@ -71,12 +77,12 @@ class WeatherTests(unittest.TestCase):
                        snowfall={7: 0.5, 8: 0.5, 9: 0.5},
                        precipitation_probability={7: 70, 8: 80, 9: 60})
         w = Weather(fetch=lambda url: data)
-        self.assertEqual(w.warning(*ARGS, NOW, time(5), time(22), True), "Snow likely 7\u20139am")
+        self.assertEqual(text(w, time(5), time(22)), "Snow likely 7\u20139am")
         self.assertEqual(w.today(*ARGS, NOW, True)["alert"], "Snow likely 7\u20139am")
 
     def test_clear_day(self):
         w = Weather(fetch=lambda url: payload())
-        self.assertIsNone(w.warning(*ARGS, NOW, time(5), time(22), True))
+        self.assertIsNone(text(w, time(5), time(22)))
         t = w.today(*ARGS, NOW, True)
         self.assertEqual((t["icon"], t["text"], t["temp"], t["unit"]), ("clear", "Clear", 30, "\u00b0F"))
         self.assertIsNone(t["alert"])
@@ -84,20 +90,24 @@ class WeatherTests(unittest.TestCase):
     def test_severity_and_formats(self):
         data = payload(weather_code={8: 66, 16: 95, 17: 95, 18: 95})
         w = Weather(fetch=lambda url: data)
-        self.assertEqual(w.warning(*ARGS, NOW, time(5), time(22), True), "Thunderstorms 4\u20136pm")
-        self.assertEqual(w.warning(*ARGS, NOW, time(5), time(12), True), "Freezing rain possible around 8am")
+        self.assertEqual(text(w, time(5), time(22)), "Thunderstorms 4\u20136pm")
+        self.assertEqual(text(w, time(5), time(12)), "Freezing rain possible around 8am")
 
     def test_fog(self):
         data = payload(weather_code={6: 45, 7: 45, 8: 45})
         w = Weather(fetch=lambda url: data)
-        self.assertEqual(w.warning(*ARGS, NOW, time(5), time(22), True), "Fog early, 6\u20138am")
+        self.assertEqual(text(w, time(5), time(22)), "Fog early, 6\u20138am")
 
     def test_errors_return_none(self):
+        calls = []
+
         def boom(url):
+            calls.append(url)
             raise OSError("down")
         w = Weather(fetch=boom)
         self.assertIsNone(w.today(*ARGS, NOW, True))
-        self.assertIsNone(w.warning(*ARGS, NOW, time(5), time(22), True))
+        self.assertIsNone(text(w, time(5), time(22)))
+        self.assertEqual(len(calls), 1)  # a failure is remembered for a while, so alerts never wait on it twice
         self.assertIsNone(Weather(fetch=lambda u: {"nope": 1}).today(*ARGS, NOW, False))
 
     def test_cache(self):
@@ -108,7 +118,7 @@ class WeatherTests(unittest.TestCase):
             return payload()
         w = Weather(fetch=fetch)
         w.today(*ARGS, NOW, True)
-        w.warning(*ARGS, NOW, time(5), time(22), True)
+        text(w, time(5), time(22))
         self.assertEqual(len(calls), 1)
         w.today(*ARGS, NOW, False)  # different unit -> new request
         self.assertEqual(len(calls), 2)

@@ -23,16 +23,16 @@ from typing import Callable
 
 from . import __version__, cards, configio
 from .auth import COOKIE, SESSION_DAYS, Auth
+from .cards import ampm, mins
 from .config import ConfigError, EmailConfig, NtfyConfig, parse, read_raw
-from .engine import Engine, ampm, mins
+from .engine import Engine
 from .notify import Notifier
-from .tomtom import Holdup, Route, TomTom, TomTomError
+from .tomtom import Holdup, Route, TomTom, TomTomError, countries
 from .weather import LEGEND
 
 log = logging.getLogger("headsup.web")
 PAGE = Path(__file__).parent / "web" / "index.html"
-ICONS = {"/icon-day.svg": "image/svg+xml", "/icon-night.svg": "image/svg+xml",
-         "/icon-day.png": "image/png", "/icon-night.png": "image/png"}
+ICONS = {f"/{p.name}": "image/svg+xml" if p.suffix == ".svg" else "image/png" for p in PAGE.parent.glob("icon-*.*")}
 MAX_BODY = 256 * 1024
 SOURCE = {"yours": "your history", "tomtom": "TomTom typical"}
 _CONFIRM = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
@@ -50,8 +50,19 @@ def _confirm(icon: str, q: str, text: str, btn: str) -> str:
 
 
 SNOOZE_PAGE = _confirm("💤", "Snooze today's alerts?", "No more traffic alerts today. Back on watch tomorrow.", "Snooze today")
-EARLY_PAGE = _confirm("⏰", "Wake up early tomorrow?",
-                      "Your Headsup wake-up moves 20 min earlier tomorrow, and earlier still if traffic is slow.", "Wake me early")
+EARLY_PAGE = _confirm("⏰", "Wake up early tomorrow?", f"Your Headsup wake-up moves {Engine.EARLY_MIN} min earlier tomorrow, "
+                      "and earlier still if traffic is slow.", "Wake me early")
+
+
+def _query(path: str) -> dict:
+    return {k: v[0] for k, v in parse_qs(path.partition("?")[2]).items()}
+
+
+def _int(v, default: int) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
 
 
 def _timezones() -> list[str]:
@@ -110,6 +121,13 @@ class App:
             return datetime.now(ZoneInfo(tz))
         except Exception:
             return datetime.now().astimezone()
+
+    def health(self) -> tuple[int, dict]:
+        """For Docker and uptime checks: quick, no traffic or weather lookups."""
+        e = self.engine
+        ok = bool(e) and e.state.fail_streak < 10
+        last_ok = e.state.last_ok.isoformat() if e and e.state.last_ok else None
+        return (200 if ok or not e else 503), {"ok": ok, "last_ok": last_ok, "setup_needed": not e}
 
     def status(self) -> dict:
         e = self.engine
@@ -262,7 +280,8 @@ class App:
         key = self._secret(key_value, "tomtom", "api_key")
         if not key or key.startswith("PASTE"):
             raise TomTomError("Add your TomTom API key first (Advanced tab)")
-        return TomTom(key, timeout=12)
+        s = self.engine.cfg.settings if self.engine else None
+        return TomTom(key, timeout=12, country=countries(s.holidays, s.timezone) if s else "US")
 
     def test_tomtom(self, body: dict) -> dict:
         self._tomtom(body.get("api_key")).geocode("Times Square, New York, NY")
@@ -289,7 +308,9 @@ class App:
                                            excess_min=mins(min(x.travel_s for x in r) - normal))
         leave = {"leave_by": "07:38", "arrive_by": "08:30", "usual_leave": "08:01"}
         calm = {"leave_by": "08:00", "arrive_by": "08:30", "usual_leave": "08:01"}
+        wake = {"place": place, "drive": 42, "normally": 28, "leave_by": "07:48", "minutes_early": 22, "usual": "07:45"}
         out = [("Evening heads-up", cards.evening((3, "Snow likely 6–9am"), [(place, "08:01")], True)),
+               ("Wake-up", cards.wake(wake, check(slow), (3, "❄️ Snow"))),
                ("Morning summary", cards.summary([(place, check(fast), calm)], alert, (0, "☀️"))),
                ("Slow traffic", cards.slow(place, check(slow, back), leave, (1, "🌁 Fog"))),
                ("Cleared up", cards.cleared(place, check(fast), calm, (0, "⛅"))),
@@ -297,8 +318,8 @@ class App:
         acts = lambda c: (["Directions"] if c.kind not in ("snooze", "weather") else []) + \
             (["Snooze today"] if base and c.kind not in ("snooze", "weather") else []) + \
             ([f"⏰ Wake me {Engine.EARLY_MIN} min early"] if base and c.kind == "weather" else []) + (["Details"] if base else [])
-        return {"cards": [{"label": label, "title": c.title, "body": c.body, "priority": c.priority, "actions": acts(c)}
-                          for label, c in out], "buttons": bool(base),
+        return {"cards": [{"label": label, "title": c.title, "body": c.body, "priority": c.priority, "actions": acts(c),
+                           "icon": f"/icon-{c.icon}.png"} for label, c in out], "buttons": bool(base),
                 "legend": [[i, t] for i, t in cards.ROAD_LEGEND + LEGEND]}
 
     def early(self, q: dict) -> dict:
@@ -319,8 +340,8 @@ class App:
             return {"ok": False, "error": "Add a topic first"}
         server = (str(body.get("server") or "https://ntfy.sh")).strip().rstrip("/")
         cfg = SimpleNamespace(ntfy=NtfyConfig(server=server, token=self._secret(body.get("token"), "ntfy", "token")))
-        ok = Notifier(cfg)._ntfy(topic, "👋 Headsup is connected", "Alerts will look like this.\nTap one to open directions.",
-                                 "default", [])
+        card = cards.connected()
+        ok = Notifier(cfg)._ntfy(topic, card.title, card.body, card.priority, [], icon=card.icon)
         return {"ok": True, "message": "Sent. Check the ntfy app."} if ok else \
             {"ok": False, "error": "Couldn't send. Check the ntfy server address (and token, if it needs one)."}
 
@@ -416,19 +437,16 @@ def make_handler(app: App):
             path = self.path.split("?", 1)[0]
             try:
                 if path == "/health":
-                    s = app.status()
-                    return self._json(200 if s["ok"] or not app.engine else 503,
-                                      {"ok": s["ok"], "last_ok": s["last_ok"], "setup_needed": not app.engine})
+                    return self._json(*app.health())
                 if path == "/api":
                     return self._json(200, app.status()["places"])
                 if path == "/api/status":
                     return self._json(200, app.status())
+                q = _query(self.path)
                 if path == "/api/wake":  # public, like the status page: for the iPhone alarm Shortcut
-                    q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2]).items()}
                     return self._json(200, app.wake(q.get("person", "")))
                 if path == "/api/history":  # same drive times the public status shows, over time
-                    q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2]).items()}
-                    return self._json(200, app.history(q.get("route", ""), int(q.get("days", "21") or 21)))
+                    return self._json(200, app.history(q.get("route", ""), _int(q.get("days"), 21)))
                 if path == "/api/snooze":  # from an alert's Snooze button opened in a browser: confirm first
                     return self._send(200, SNOOZE_PAGE, "text/html; charset=utf-8")
                 if path == "/api/early":
@@ -440,13 +458,10 @@ def make_handler(app: App):
                         return self._json(401, {"error": "Please log in"})
                     if path == "/api/config":
                         return self._json(200, app.config_view())
-                    q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2]).items()}
-                    if path == "/api/history":
-                        return self._json(200, app.history(q.get("route", ""), int(q.get("days", "21") or 21)))
                     if path == "/api/preview":
                         return self._json(200, app.preview(q))
                     if path == "/api/sent":
-                        items = app.engine.store.sent(int(q.get("limit", "100") or 100)) if app.engine else []
+                        items = app.engine.store.sent(_int(q.get("limit"), 100)) if app.engine else []
                         return self._json(200, {"items": items})
                     if path == "/api/holidays":
                         from .holidays import holidays
@@ -491,7 +506,7 @@ def make_handler(app: App):
                     app.auth.succeeded(ip)
                     return self._json(200, {"ok": True}, self._session_cookie(app.auth.new_session()))
                 if path in ("/api/snooze", "/api/early"):  # buttons on alerts; the link carries its own key
-                    q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2]).items()}
+                    q = _query(self.path)
                     return self._json(200, app.snooze(q) if path == "/api/snooze" else app.early(q))
                 if path == "/api/auth/logout":
                     return self._json(200, {"ok": True}, f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")

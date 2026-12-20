@@ -9,7 +9,8 @@ Signals work like a traffic light: 🟢 normal, 🟡 a little slow, 🔴 slow en
 Problems are an icon plus one word, so they read the same on every phone: what's on the road (💥 Crash,
 🚧 Roadwork, ⚠️ Hazard, ...) and the weather during the drive (🌁 Fog, 🌧️ Rain, ❄️ Snow, ...). Fine weather is
 just an icon (☀️ ⛅ ☁️ 🌙). Headsup isn't a map: routes and road names are left to the maps app,
-one tap away.
+one tap away. On Android the picture beside each notification is coloured to match (see ICONS), and a
+route's follow-ups share a sequence id so "now +N" and "cleared up" replace the first alert.
 """
 
 from __future__ import annotations
@@ -29,8 +30,17 @@ ROAD_LEGEND = [("💥", "Crash"), ("🚧", "Roadwork or lane closed"), ("⛔", "
                ("🚗", "Stalled car"), ("🚑", "Emergency"), ("🏟️", "Event traffic")]
 SKY = {5: "⛈️", 4: "🧊", 3: "❄️", 2: "🌧️", 1: "🌁"}  # weather severity (headsup.weather._category)
 
-# Shown beside each notification on Android (ntfy downloads it; iPhone always shows the ntfy icon).
-ICON_URL = "https://raw.githubusercontent.com/DrNoisewater/Headsup/main/headsup/web/icon-day.png"
+# The picture beside each notification on Android (ntfy downloads it; iPhone always shows the ntfy icon).
+# Its colour matches the alert, like the title's signal: green all clear, red leave early, orange wake up,
+# night blue for the evening weather heads-up, grey snoozed. Anything else gets the usual blue road ("info",
+# the app icon with rounded corners; icon-day.png stays square for the iPhone home screen).
+ICON_BASE = "https://raw.githubusercontent.com/DrNoisewater/Headsup/main/headsup/web/"
+ICONS = ("info", "go", "late", "wake", "weather", "snooze")
+
+
+def icon_url(name: str) -> str:
+    return f"{ICON_BASE}icon-{name if name in ICONS else 'info'}.png"
+
 
 @dataclass
 class Action:
@@ -45,8 +55,10 @@ class Card:
     body: str
     priority: str = "default"
     kind: str = "alert"
+    icon: str = "info"                    # one of ICONS: the picture beside it on Android
     click: str = ""                       # opened when the notification itself is tapped
     actions: list[Action] = field(default_factory=list)
+    sequence: str = ""                    # cards with the same sequence replace each other on the phone
 
 
 def mins(seconds: float) -> int:
@@ -100,17 +112,17 @@ def _numbers(c, wx=None) -> str:
 
 # ------------------------------------------------------------------ cards
 def slow(name: str, c, leave: dict | None, wx=None) -> Card:
-    return Card(f"{RED} {name} +{c.excess_min} min · {_todo(c, leave)}", _numbers(c, wx), "high")
+    return Card(f"{RED} {name} +{c.excess_min} min · {_todo(c, leave)}", _numbers(c, wx), "high", icon="late")
 
 
 def worse(name: str, c, leave: dict | None, wx=None) -> Card:
-    return Card(f"{WORSE} {name} now +{c.excess_min} min · {_todo(c, leave)}", _numbers(c, wx), "high")
+    return Card(f"{WORSE} {name} now +{c.excess_min} min · {_todo(c, leave)}", _numbers(c, wx), "high", icon="late")
 
 
 def cleared(name: str, c, leave: dict | None, wx=None) -> Card:
     todo = f"leave by {_leave(leave)}" if _leave(leave) else f"{mins(c.best.travel_s)} min"
     return Card(f"{GREEN} {name} cleared up · {todo}", _with(f"{mins(c.best.travel_s)} min · back to normal",
-                                                             wx[1] if wx else ""), "low")
+                                                             wx[1] if wx else ""), "low", icon="go")
 
 
 def summary(entries: list[tuple[str, object, dict | None]], alert_minutes: int, wx=None) -> Card:
@@ -127,17 +139,19 @@ def summary(entries: list[tuple[str, object, dict | None]], alert_minutes: int, 
     slow_ones = [e for e in entries if e[1].excess_min >= alert_minutes]
     if slow_ones:
         name, c, leave = max(slow_ones, key=lambda e: e[1].excess_min)
-        return Card(f"{RED} Heads up: {name} +{c.excess_min} min · {_todo(c, leave)}", "\n".join(lines), "high", "summary")
+        return Card(f"{RED} Heads up: {name} +{c.excess_min} min · {_todo(c, leave)}", "\n".join(lines), "high", "summary",
+                    icon="late")
     leaves = [e for e in entries if _leave(e[2])]
     tail = f" · leave by {_leave(leaves[0][2])}" if len(leaves) == 1 else ""
     serious = bool(wx) and wx[0] >= 3
-    return Card(f"{GREEN} All clear{tail}", "\n".join(lines), "default" if serious else "low", "summary")
+    return Card(f"{GREEN} All clear{tail}", "\n".join(lines), "default" if serious else "low", "summary", icon="go")
 
 
 def wake(plan: dict, c, wx=None) -> Card:
     drive = _with(f"{plan['place']} {plan['drive']} min · usually {plan['normally']}", _icons(c, wx))
     return Card(f"{WAKE} Wake up · leave by {ampm(plan['leave_by'])}",
-                f"{drive}\n{WAKE} {plan['minutes_early']} min before your {ampm(plan['usual'])} alarm", "urgent", "wake")
+                f"{drive}\n{WAKE} {plan['minutes_early']} min before your {ampm(plan['usual'])} alarm", "urgent", "wake",
+                icon="wake")
 
 
 def evening(wx: tuple[int, str], drives: list[tuple[str, str | None]], wake_on: bool) -> Card:
@@ -147,16 +161,28 @@ def evening(wx: tuple[int, str], drives: list[tuple[str, str | None]], wake_on: 
     body = ", ".join(p for p, _ in drives) + (f" · usually leave {ampm(leave)}" if leave else "") + " · allow extra time"
     if wake_on:
         body += f"\n{WAKE} Wake-up is on: you'll be woken early if needed"
-    return Card(f"{SKY.get(wx[0], '🌦️')} Tomorrow: {wx[1][:1].lower() + wx[1][1:]}", body, "default", "weather")
+    return Card(f"{SKY.get(wx[0], '🌦️')} Tomorrow: {wx[1][:1].lower() + wx[1][1:]}", body, "default", "weather",
+                icon="weather")
 
 
 def wake_test() -> Card:
     return Card(f"{WAKE} Wake up · test", "Didn't ring loudly? Check your phone's settings for urgent ntfy alerts.",
-                "urgent", "wake")
+                "urgent", "wake", icon="wake")
+
+
+def alarm_set(at: str, usual: time, minutes: int) -> Card:
+    """After 'Wake me early' on the evening heads-up. at: the new alarm, HH:MM."""
+    return Card(f"{WAKE} Alarm set · {ampm(at)} tomorrow",
+                f"{minutes} min before your usual {ampm(usual)} · earlier if traffic is slow", "low", "wake", icon="wake")
+
+
+def connected() -> Card:
+    """The test from the settings page."""
+    return Card("👋 Headsup is connected", "Alerts will look like this.\nTap one to open directions.", kind="test")
 
 
 def snoozed() -> Card:
-    return Card(f"{SNOOZE} Snoozed for today", "No traffic alerts until tomorrow.", "low", "snooze")
+    return Card(f"{SNOOZE} Snoozed for today", "No traffic alerts until tomorrow.", "low", "snooze", icon="snooze")
 
 
 def admin(title: str, body: str) -> Card:

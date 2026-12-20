@@ -243,6 +243,7 @@ nav.tabs button[aria-current=page]::before{width:4px;background:repeating-linear
 .nmore{display:grid;grid-template-rows:0fr;transition:grid-template-rows .28s ease}.nmore>div{overflow:hidden;min-height:0}
 .note[aria-expanded=true] .nmore{grid-template-rows:1fr}
 .ntitle{font-weight:700;font-size:15.5px;margin-top:4px;letter-spacing:-.01em}
+.nicon{position:absolute;right:14px;top:34px;width:42px;height:42px}.note>.ntitle,.note>.nbody{margin-right:52px}
 .nbody{white-space:pre-line;font-size:14.5px;line-height:1.45;color:#2b303c;margin-top:2px}
 .nacts{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
 .nact{font-size:13px;font-weight:600;padding:5px 12px;border-radius:99px;background:rgba(17,19,26,.07);color:#1e2b55}
@@ -937,7 +938,7 @@ function personCard(p, i) {
     sumWarn,
     pauseBlock(p, upd),
     wakeBlock(p, k),
-    field("Phone alerts (ntfy topic)", topic, { hint: "Install the ntfy app and subscribe to this topic. Treat it like a password." }),
+    field("Phone alerts (ntfy topic)", topic, { hint: "Install the ntfy app and subscribe to this topic. Treat it like a password. Tip: in ntfy, open the topic's subscription settings and set its display name to Headsup, so alerts say Headsup instead of the topic." }),
     h("div", { class: "inline" },
       h("button", { type: "button", class: "btn sm", onclick: () => { p.ntfy_topic = randTopic(); topic.value = p.ntfy_topic; changed(); } }, "Generate random"),
       h("button", { type: "button", class: "btn sm", onclick: async () => { try { await navigator.clipboard.writeText(p.ntfy_topic); toast("Copied", "ok", 2000); } catch (e) { topic.select(); toast("Couldn't copy automatically; the text is selected", "warn", 3000); } } }, icon("copy"), "Copy"),
@@ -1191,13 +1192,14 @@ function previewCard() {
     if (r.ok) legend.replaceChildren(...r.data.legend.map(([i, t]) => h("span", { class: "lg" }, h("b", { "aria-hidden": "true" }, i), t)));
   });
   return h("div", { class: "card preview" }, h("div", { class: "pvhead" }, h("h2", {}, "How alerts look"), h("span", { class: "badge neutral" }, "Live preview")),
-    h("p", { class: "muted small", style: "margin:2px 0 0" }, "The title says what to do: green is normal, amber is a little slow, red means leave early. Below it: the drive time, then anything that could slow you down as an icon and one word (💥 Crash, 🌁 Fog). Fine weather is just an icon. Tap one here to expand it."), h("div", { class: "pvwrap" }, box, h("div", {}, h("div", { class: "lbl", style: "margin-top:14px" }, "What the icons mean"), legend)));
+    h("p", { class: "muted small", style: "margin:2px 0 0" }, "The title says what to do: green is normal, amber is a little slow, red means leave early. Below it: the drive time, then anything that could slow you down as an icon and one word (💥 Crash, 🌁 Fog). Fine weather is just an icon. On Android the picture beside each alert matches it too, and a follow-up (worse, or cleared up) replaces the first alert instead of piling up (with an up-to-date ntfy app). Tap one here to expand it."), h("div", { class: "pvwrap" }, box, h("div", {}, h("div", { class: "lbl", style: "margin-top:14px" }, "What the icons mean"), legend)));
 }
 function noteEl(n) {
   const sig = n.title.match(/^\S+/)[0], tone = { "🟢": "ok", "🟡": "warn", "🔴": "bad", "🔺": "bad", "⏰": "bad", "💤": "calm", "🚨": "warn", "❄️": "warn", "🧊": "warn", "⛈️": "warn" }[sig] || "calm";
   const [first, ...more] = n.body.split("\n");
   const el = h("button", { type: "button", class: "note t-" + tone, "aria-expanded": "false", onclick: () => el.setAttribute("aria-expanded", String(el.getAttribute("aria-expanded") !== "true")) },
     h("div", { class: "nh" }, h("img", { src: "/icon-day.png", alt: "", width: 18, height: 18 }), h("span", {}, "Headsup"), h("span", { class: "nk" }, "· " + n.label), h("span", { class: "nt" }, "now"), more.length || n.actions.length ? h("span", { class: "nchev", "aria-hidden": "true" }, "⌄") : null),
+    n.icon ? h("img", { class: "nicon", src: n.icon, alt: "" }) : null,
     h("div", { class: "ntitle" }, n.title), h("div", { class: "nbody" }, first),
     h("div", { class: "nmore" }, h("div", {}, more.length ? h("div", { class: "nbody" }, more.join("\n")) : null,
       n.actions.length ? h("div", { class: "nacts" }, n.actions.map(a => h("span", { class: "nact" }, a))) : null)));

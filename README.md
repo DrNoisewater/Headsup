@@ -25,6 +25,8 @@ and one line below has the drive time, then what's going on as an icon and one w
 (🌁 Fog, 🌦️ Drizzle, 🌧️ Rain, ❄️ Snow, 🧊 Ice, ⛈️ Storms, 🌬️ Windy, 🌀 Hurricane winds). Fine weather is just an icon (☀️ 🌙 ⛅ ☁️).
 Headsup isn't a map: tap an alert for directions in Google Maps, Apple Maps or Waze. **Snooze today** stops alerts until tomorrow.
 It follows up with **🔺 now +N min** if the delay grows by 5+ more minutes, and **🟢 cleared up** when it's back to normal.
+On Android the follow-up replaces the first alert instead of piling up (needs an up-to-date ntfy app), and the picture
+beside each alert is coloured to match: green all clear, red leave early, orange wake up, night blue for the weather heads-up.
 If snow, ice or storms are forecast for tomorrow's drive, you get a heads-up the evening before, with a
 **Wake me 20 min early** button when your wake-up is on (Android and iPhone).
 The Notifications tab on the settings page shows a live preview of every kind of alert and what each icon means.
@@ -42,7 +44,9 @@ The free tier is 2,500 requests a day. Headsup uses about 150 a day with 5 place
 1. Install **ntfy** from the Play Store or App Store.
 2. Tap **+** and subscribe to the `ntfy_topic` from your `[[people]]` block in `config.toml`.
    Each person subscribes to their own topic.
-3. Topic names work like passwords on the public ntfy.sh server, so keep them long and random.
+3. Optional, but it looks nicer: in the topic's subscription settings, set the display name to **Headsup**,
+   so alerts say Headsup instead of the topic name.
+4. Topic names work like passwords on the public ntfy.sh server, so keep them long and random.
    You can also self-host ntfy and point `[ntfy] server` at it.
 
 ### 3. Run it on the server

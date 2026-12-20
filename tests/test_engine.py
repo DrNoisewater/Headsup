@@ -76,9 +76,11 @@ class FakeNotifier:
     def __init__(self):
         self.sent = []
 
-    def send(self, person, title, message, priority="default", tags=None, kind="alert", click="", actions=None):
+    def send(self, person, title, message, priority="default", tags=None, kind="alert", click="", actions=None,
+             icon="", sequence=""):
         self.sent.append((person.name, title, message, priority))
         self.extra = getattr(self, "extra", []) + [(click, [(a.label, a.background) for a in actions or []])]
+        self.looks = getattr(self, "looks", []) + [(title, icon, sequence)]
         return True
 
 
@@ -139,6 +141,29 @@ class EngineTest(unittest.TestCase):
         alert = next(s for s in self.n.sent if s[1] == "🔴 Mason +12 min · leave 12 min early")
         self.assertEqual(alert[2], "52 min · usually 40 · 💥 Crash")
         self.assertEqual(alert[3], "high")
+        # On the phone: the picture matches the signal, and the follow-ups replace the first alert
+        looks = [(icon, seq) for title, icon, seq in self.n.looks if title in t]
+        self.assertEqual([i for i, _ in looks], ["go", "late", "late", "go"])
+        self.assertEqual(looks[0][1], "")  # the summary stands on its own
+        self.assertTrue(looks[1][1] and looks[1][1] == looks[2][1] == looks[3][1])
+        self.assertRegex(looks[1][1], r"^[A-Za-z0-9_-]{1,64}$")
+        self.assertNotEqual(looks[1][1], Engine.alert_sequence(self.cfg.people[0], "mason", "2026-12-18"))
+
+    def test_bad_address_looked_up_twice_an_hour_not_every_minute(self):
+        lookups = []
+
+        def geocode(address):
+            lookups.append(address)
+            raise TomTomError(f"TomTom couldn't find the address {address!r}")
+        self.tt.geocode = geocode
+        self.cfg.places["mason"].lat = self.cfg.places["mason"].lon = None
+        self.cfg.places["mason"].address = "1 Nowhere Rd"
+        self.e.coords.pop("mason", None)
+        self.run_morning("2026-12-17", end="07:45")
+        self.assertEqual(len(lookups), 1)
+        self.assertIn("1 Nowhere Rd", self.e.resolve()[0])  # still reported, without asking TomTom again
+        self.e.apply_config(self.cfg)  # saving settings looks again straight away
+        self.assertEqual(len(lookups), 2)
 
     def test_slow_at_summary_time_no_double_alert(self):
         self.run_morning("2026-12-17", changes={"07:30": {"beechmont": 45}})  # +15 right at summary time
@@ -196,6 +221,59 @@ class ButtonsTest(EngineTest):
         self.assertNotIn("mason", self.tt.asked)  # nobody else watches Mason, so no checks either
         self.run_morning("2026-12-18", changes={"07:00": {"mason": 40}})
         self.assertEqual(self.titles("Me")[-1], "🟢 All clear")
+
+
+class NtfyTest(unittest.TestCase):
+    """What actually goes to the ntfy server, with the network faked."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+        from headsup.config import NtfyConfig
+        self.n = Notifier(SimpleNamespace(ntfy=NtfyConfig()))
+        self.n.retry_wait = 0
+        self.posts = []
+
+    def answers(self, *codes):
+        codes = list(codes)
+
+        def post(msg):
+            self.posts.append(dict(msg))
+            code = codes.pop(0)
+            return code, "" if code == 200 else f"HTTP {code}"
+        self.n._post = post
+
+    def test_icon_and_sequence(self):
+        self.answers(200, 200)
+        self.assertTrue(self.n._ntfy("t", "🔴 Work +12 min", "52 min", "high", [], icon="late", sequence="hu~1"))
+        self.assertTrue(self.posts[0]["icon"].endswith("/headsup/web/icon-late.png"))
+        self.assertEqual(self.posts[0]["sequence_id"], "hu-1")
+        self.n._ntfy("t", "x", "y", "default", [], icon="nonsense")
+        self.assertTrue(self.posts[1]["icon"].endswith("/icon-info.png"))
+        self.assertNotIn("sequence_id", self.posts[1])
+
+    def test_older_server_gets_it_without_sequence(self):
+        self.answers(400, 200)
+        self.assertTrue(self.n._ntfy("t", "x", "y", "high", [], sequence="hu1"))
+        self.assertEqual(["sequence_id" in p for p in self.posts], [True, False])
+
+    def test_retries_a_network_hiccup_once(self):
+        self.answers(0, 200)
+        self.assertTrue(self.n._ntfy("t", "x", "y", "high", []))
+        self.answers(503, 503)
+        self.assertFalse(self.n._ntfy("t", "x", "y", "high", []))
+        self.assertEqual(len(self.posts), 4)
+
+    def test_no_retry_when_the_topic_is_refused(self):
+        self.answers(403)
+        self.assertFalse(self.n._ntfy("t", "x", "y", "high", []))
+        self.assertEqual(len(self.posts), 1)
+
+    def test_address_country(self):
+        from headsup.tomtom import countries
+        self.assertEqual(countries("US", "America/Chicago"), "US")
+        self.assertEqual(countries("UK", "Europe/London"), "GB")
+        self.assertEqual(countries("", "America/Toronto"), "US,CA")
+        self.assertEqual(countries("", "Europe/Berlin"), "")
 
 
 class CardsTest(unittest.TestCase):
