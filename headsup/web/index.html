@@ -201,6 +201,47 @@ nav.tabs button[aria-current=page] svg{color:var(--accent)}
 .hols{margin-top:6px;font-size:15px;color:var(--mute)}.hols div{padding:2px 0}
 .chip .x{margin-left:6px;opacity:.7}
 
+/* ---- Headsup personality: road-sign calm ----
+   Traffic-light signals (green go, amber slow, red leave early), lane-line dashes as the signature mark,
+   tabular numbers for every time, and alerts previewed exactly as the phone shows them. */
+:root{--lane:repeating-linear-gradient(90deg,var(--accent) 0 16px,transparent 16px 26px);--amber:#ffb627}
+@media(prefers-color-scheme:light){:root{--amber:#e09400}}
+body{font-feature-settings:"ss01","cv11";letter-spacing:-.003em}
+.big,.tzbig,.ntitle,.badge,.wbar,.lv,.sub,.stitle{font-variant-numeric:tabular-nums}
+.big{font-weight:800;letter-spacing:-.035em}
+header.top{border-bottom:0}
+header.top::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:repeating-linear-gradient(90deg,var(--amber) 0 22px,transparent 22px 40px);opacity:.75}
+.brand{font-weight:800;letter-spacing:-.02em}
+main>h1{font-weight:800;letter-spacing:-.03em}
+main>h1::after{content:"";display:block;width:62px;height:4px;margin-top:8px;border-radius:2px;background:var(--lane)}
+.card h2{letter-spacing:-.01em}
+nav.tabs button[aria-current=page]::before{width:4px;background:repeating-linear-gradient(180deg,var(--accent) 0 6px,transparent 6px 10px)}
+.badge{letter-spacing:.01em}
+.card.sig{position:relative;overflow:hidden}
+.card.sig::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--s)}
+.card.sig::after{content:"";position:absolute;right:-60px;top:-60px;width:160px;height:160px;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--s) 22%,transparent),transparent);pointer-events:none}
+.sig-ok{--s:var(--ok)}.sig-warn{--s:var(--amber)}.sig-bad{--s:var(--bad)}
+.btn.primary{border-radius:999px;padding-inline:18px}
+.chipx{font-variant-numeric:tabular-nums}
+
+/* Alert preview: a lock screen at dawn, with the real alert text */
+.preview .pvhead{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.phone{margin-top:14px;max-width:440px;padding:22px 14px 16px;border-radius:30px;display:flex;flex-direction:column;gap:10px;
+  background:linear-gradient(170deg,#1b2a52 0%,#3a3d6e 45%,#a35d4c 82%,#f0a24a 100%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 12px 34px rgba(0,0,0,.35);position:relative;overflow:hidden}
+.phone .skel{height:86px;border-radius:18px;background:rgba(255,255,255,.12);margin:0}
+.note{position:relative;z-index:1;border-radius:18px;padding:11px 14px 12px 16px;color:#11131a;background:rgba(246,247,251,.86);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 4px 14px rgba(0,0,0,.18);animation:nin .5s cubic-bezier(.2,.8,.2,1) backwards}
+.note:nth-child(2){animation-delay:.08s}.note:nth-child(3){animation-delay:.16s}.note:nth-child(4){animation-delay:.24s}
+@keyframes nin{from{opacity:0;transform:translateY(10px) scale(.98)}}
+.note::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:4px;border-radius:0 4px 4px 0;background:var(--t)}
+.note.t-ok{--t:#1fa64a}.note.t-warn{--t:#e09400}.note.t-bad{--t:#e0323a}.note.t-calm{--t:#7a83a6}
+.nh{display:flex;align-items:center;gap:6px;font-size:12.5px;color:#4b5263;font-weight:600}.nh img{border-radius:5px}
+.nh .nk{font-weight:500}.nh .nt{margin-left:auto;font-weight:500}
+.ntitle{font-weight:700;font-size:15.5px;margin-top:4px;letter-spacing:-.01em}
+.nbody{white-space:pre-line;font-size:14.5px;line-height:1.45;color:#2b303c;margin-top:2px}
+.nacts{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
+.nact{font-size:13px;font-weight:600;padding:5px 12px;border-radius:99px;background:rgba(17,19,26,.07);color:#1e2b55}
+@media(prefers-color-scheme:dark){.note{background:rgba(30,33,43,.82);color:#f1f3f8}.nh{color:#aab2c4}.nbody{color:#d4d9e4}.nact{background:rgba(255,255,255,.1);color:#cfd9ff}}
+
 /* Big screens: scale everything up and use the room */
 @media(min-width:1500px){body{zoom:1.12}}
 @media(min-width:1900px){body{zoom:1.25}}
@@ -406,6 +447,7 @@ function validate() {
   geo(e, "home", d.home);
   if (d.email.enabled) { if (!d.email.smtp_host.trim()) e["email.host"] = "Enter the mail server"; ints("email.port", d.email.smtp_port, 1, 65535); if (!d.email.from.trim()) e["email.from"] = "Enter a From address"; }
   if (!d.ntfy.server.trim()) e["ntfy.server"] = "Enter the ntfy server address";
+  if (s.public_url.trim() && !/^https?:\/\/[^\s/]+/.test(s.public_url.trim())) e["ntfy.url"] = "Start with http:// or https://";
   d.places.forEach((p, i) => { if (!p.name.trim()) e["place." + i + ".name"] = "Enter a name"; if (!p.address.trim() && p.lat == null) e["place." + i + ".address"] = "Enter an address"; geo(e, "place." + i, p); });
   const seen = new Set();
   d.people.forEach((p, i) => {
@@ -489,10 +531,10 @@ async function loadConfig() {
   if (!r.ok) return false;
   const d = r.data; S.draft = clone(d.config); S.revision = d.revision; S.secrets = d.secrets || {}; S.labels = d.labels || {}; S.info = d.info || {}; S.timezones = d.timezones || [];
   S.usual = d.usual || {};
-  const st = S.draft.settings; st.holidays = st.holidays || ""; st.days_off = (st.days_off || []).slice(); st.weather = !!st.weather;
+  const st = S.draft.settings; st.holidays = st.holidays || ""; st.days_off = (st.days_off || []).slice(); st.weather = !!st.weather; st.public_url = st.public_url || "";
   S.draft.people.forEach(p => {
     p.admin = !!p.admin; p.paused_until = p.paused_until || null;
-    p.wake = !!p.wake; p.wake_at = p.wake_at || "07:00"; p.ready = p.ready == null ? 25 : p.ready; p.phone = p.phone === "iphone" ? "iphone" : "android";
+    p.wake = !!p.wake; p.wake_at = p.wake_at || "07:00"; p.ready = p.ready == null ? 25 : p.ready; p.phone = p.phone === "iphone" ? "iphone" : "android"; p.maps = ["google", "apple", "waze"].includes(p.maps) ? p.maps : "";
     p.trips = (p.trips || []).map(t => ({ place: t.place, direction: t.direction === "home" ? "home" : "to", date: t.date || null, days: t.days || [], mode: t.mode === "arrive" ? "arrive" : "window", arrive_by: t.arrive_by || null, lead: Number.isInteger(t.lead) ? t.lead : 60, from: t.from || "07:00", until: t.until || "09:30" }));
   });
   S.original = clone(S.draft);
@@ -617,6 +659,7 @@ function placeCard(r, alertMin) {
   if (r.minutes == null) { c.append(h("p", { class: r.error ? "" : "muted", style: r.error ? "color:var(--bad)" : "" }, r.error || "Not checked yet — only checks during watch hours")); }
   else {
     const ex = r.extra || 0, kind = ex <= 0 ? "ok" : ex >= alertMin ? (ex >= alertMin * 2 ? "bad" : "warn") : "neutral";
+    c.classList.add("sig", "sig-" + (ex <= 2 ? "ok" : ex >= alertMin ? "bad" : "warn"));
     c.append(lv.length ? h("div", { style: "margin-top:10px;font-size:18px;font-weight:600" }, r.minutes + " min drive now") : h("div", { class: "big" }, r.minutes + " min"),
       h("div", { class: "inline", style: "margin:6px 0" }, h("span", { class: "muted" }, "normally " + r.normal + (r.normal_from ? ` (${r.normal_from})` : "")), h("span", { class: "badge " + kind }, (ex > 0 ? "+" : "") + ex + " min")),
       r.via && h("div", { class: "small" }, "via " + r.via), r.holdup && h("div", { class: "small", style: "color:var(--warn)" }, r.holdup),
@@ -894,6 +937,9 @@ function personCard(p, i) {
       h("button", { type: "button", class: "btn sm", onclick: async () => { try { await navigator.clipboard.writeText(p.ntfy_topic); toast("Copied", "ok", 2000); } catch (e) { topic.select(); toast("Couldn't copy automatically; the text is selected", "warn", 3000); } } }, icon("copy"), "Copy"),
       testBtn("Send test", () => p.ntfy_topic.trim() ? testCall("/api/test/ntfy", { server: d.ntfy.server, token: d.ntfy.token, topic: p.ntfy_topic.trim() }) : Promise.resolve({ ok: false, error: "Enter a topic first" }))),
     errSpan(k + "contact"),
+    h("div", { class: "field" }, h("span", { class: "lbl" }, "Tapping an alert opens"),
+      segCtl("Maps app", [["", () => "Auto · " + (p.phone === "iphone" ? "Apple" : "Google")], ["google", "Google Maps"], ["apple", "Apple Maps"], ["waze", "Waze"]], () => p.maps, v => { p.maps = v; changed(); }),
+      h("div", { class: "hint" }, "Directions to the place in the alert, from wherever the phone is.")),
     field("Email (optional)", email, { err: k + "email" }),
     d.email.enabled ? testBtn("Send test email", () => p.email.trim() ? testCall("/api/test/email", { email: d.email, to: p.email.trim() }) : Promise.resolve({ ok: false, error: "Enter an email first" })) : h("div", { class: "hint" }, "Turn on email in the Notifications tab to use it."),
     toggle("Gets 'Headsup is broken' messages", p.admin, v => { p.admin = v; render(); }),
@@ -1114,6 +1160,11 @@ function tabNotify() {
     field("ntfy server", textIn(d.ntfy, "server", { type: "url", ph: "https://ntfy.sh" }), { hint: "Use https://ntfy.sh or your own server.", err: "ntfy.server" }),
     secretField("Access token (optional)", d.ntfy, "token", "ntfy_token", { hint: "Only needed for a private ntfy server." }),
     h("div", { class: "hint" }, "Send a test from a person's card in the People tab."));
+  const url = textIn(d.settings, "public_url", { type: "url", ph: location.origin });
+  const cardB = h("div", { class: "card" }, h("h2", {}, "Alert buttons"),
+    h("p", { class: "muted small", style: "margin-top:0" }, "Every alert has a Directions button. Add the address your phone uses to open this page and alerts also get ", h("b", {}, "Snooze today"), " and ", h("b", {}, "Details"), "."),
+    field("Headsup address for phones", url, { err: "ntfy.url", hint: "An address your phone can open, at home and away. Over Tailscale, use the server's Tailscale name. Leave blank to skip these buttons." }),
+    h("button", { type: "button", class: "btn sm", onclick: () => { d.settings.public_url = location.origin; url.value = location.origin; changed(); } }, "Use this page's address"));
   const card2 = h("div", { class: "card" }, h("h2", {}, "Email"), toggle("Send emails too", e.enabled, v => { e.enabled = v; render(); }));
   if (e.enabled) card2.append(
     h("div", { class: "row" }, field("Mail server", textIn(e, "smtp_host", { ph: "smtp.gmail.com" }), { err: "email.host" }), field("Port", textIn(e, "smtp_port", { mode: "numeric", parse: v => /^\d+$/.test(v.trim()) ? parseInt(v, 10) : v }), { err: "email.port" })),
@@ -1121,7 +1172,24 @@ function tabNotify() {
     secretField("Password", e, "password", "email_password", { hint: "For Gmail, create an 'app password' in your Google account security settings. Your normal password won't work." }),
     field("Send from", textIn(e, "from", { ph: "you@example.com" }), { err: "email.from" }),
     h("div", { class: "hint" }, "Send a test email from a person's card in the People tab."));
-  return h("div", {}, card1, card2);
+  return h("div", {}, previewCard(), card1, cardB, card2);
+}
+/* A phone-style preview, built by the same server code that writes real alerts */
+function previewCard() {
+  const d = S.draft, box = h("div", { class: "phone", "aria-live": "polite" }, h("div", { class: "skel" }), h("div", { class: "skel" }));
+  const pl = d.places.find(p => p.name.trim()), place = pl ? pl.name.trim() : "Work";
+  api("/api/preview?" + new URLSearchParams({ place, url: d.settings.public_url.trim() })).then(r => {
+    box.replaceChildren(...(r.ok ? r.data.cards.map(noteEl) : [h("div", { class: "hint" }, "Preview isn't available right now.")]));
+  });
+  return h("div", { class: "card preview" }, h("div", { class: "pvhead" }, h("h2", {}, "How alerts look"), h("span", { class: "badge neutral" }, "Live preview")),
+    h("p", { class: "muted small", style: "margin:2px 0 0" }, "The title tells you what to do at a glance: green is normal, amber is a little slow, red means leave early. Tap one to open directions."), box);
+}
+function noteEl(n) {
+  const sig = n.title.match(/^\S+/)[0], tone = { "🟢": "ok", "🟡": "warn", "🔴": "bad", "🔺": "bad", "⏰": "bad", "💤": "calm", "🚨": "warn" }[sig] || "calm";
+  return h("div", { class: "note t-" + tone },
+    h("div", { class: "nh" }, h("img", { src: "/icon-day.png", alt: "", width: 18, height: 18 }), h("span", {}, "Headsup"), h("span", { class: "nk" }, "· " + n.label), h("span", { class: "nt" }, "now")),
+    h("div", { class: "ntitle" }, n.title), h("div", { class: "nbody" }, n.body),
+    n.actions.length ? h("div", { class: "nacts" }, n.actions.map(a => h("span", { class: "nact" }, a))) : null);
 }
 
 /* ---------- Advanced tab ---------- */

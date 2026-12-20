@@ -56,7 +56,7 @@ def to_ui(raw: dict) -> tuple[dict, dict]:
             "poll_minutes": s.get("poll_minutes", 5), "alert_minutes": s.get("alert_minutes", 8),
             "worse_minutes": s.get("worse_minutes", 5), "clear_minutes": s.get("clear_minutes", 3),
             "holidays": s.get("holidays", ""), "days_off": [str(d) for d in s.get("days_off", [])],
-            "weather": bool(s.get("weather", True)),
+            "weather": bool(s.get("weather", True)), "public_url": s.get("public_url", ""),
         },
         "ntfy": {"server": n.get("server", "https://ntfy.sh"), "token": None if n.get("token") else ""},
         "email": {
@@ -74,6 +74,7 @@ def to_ui(raw: dict) -> tuple[dict, dict]:
             "paused_until": str(p["paused_until"]) if p.get("paused_until") else None,
             "wake": bool(p.get("wake", False)), "wake_at": p.get("wake_at", "07:00"),
             "ready": p.get("ready", 25), "phone": p.get("phone", "android"),
+            "maps": p.get("maps", ""),
         } for p in raw.get("people", [])],
     }
     return ui, secrets
@@ -167,6 +168,13 @@ def from_ui(ui: dict, old: dict, today: date | None = None) -> dict:
     raw["settings"]["days_off"] = sorted({d for d in (_date_out(x, "A day off") for x in (s.get("days_off") or []))
                                           if d and d >= today.isoformat()})
     raw["settings"]["weather"] = bool(s.get("weather", True))
+    url = _str(s.get("public_url"), "Headsup address", 200).rstrip("/")
+    if url and not re.match(r"^https?://[^\s/]+", url):
+        raise ConfigError("The Headsup address must start with http:// or https://")
+    if url:
+        raw["settings"]["public_url"] = url
+    else:
+        raw["settings"].pop("public_url", None)
 
     n = sec("ntfy")
     raw["ntfy"]["server"] = (_str(n.get("server"), "ntfy server", 200) or "https://ntfy.sh").rstrip("/")
@@ -235,6 +243,8 @@ def from_ui(ui: dict, old: dict, today: date | None = None) -> dict:
         })
         if p.get("phone") == "iphone":
             people[-1]["phone"] = "iphone"
+        if p.get("maps") in ("google", "apple", "waze"):
+            people[-1]["maps"] = p["maps"]
         if p.get("wake") or p.get("wake_at") not in (None, "", "07:00") or p.get("ready") not in (None, 25):
             people[-1].update(wake=bool(p.get("wake")),
                               wake_at=_str(p.get("wake_at"), f"{name} wake time", 5) or "07:00",

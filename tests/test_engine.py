@@ -76,8 +76,9 @@ class FakeNotifier:
     def __init__(self):
         self.sent = []
 
-    def send(self, person, title, message, priority="default", tags=None, kind="alert"):
+    def send(self, person, title, message, priority="default", tags=None, kind="alert", click="", actions=None):
         self.sent.append((person.name, title, message, priority))
+        self.extra = getattr(self, "extra", []) + [(click, [(a.label, a.background) for a in actions or []])]
         return True
 
 
@@ -109,7 +110,7 @@ class EngineTest(unittest.TestCase):
 
     def test_quiet_normal_morning(self):
         self.run_morning("2026-12-17")
-        self.assertEqual(self.titles("Me"), ["Morning drive check: all clear"])
+        self.assertEqual(self.titles("Me"), ["🟢 All clear"])
         self.assertEqual(self.titles("Wife"), [])  # only_if_slow
         # Thursday: Mason + Beechmont (Milford is Sundays only), every 5 min for 2.5h = 2 * 30 checks
         self.assertEqual(self.tt.calls, 60)
@@ -121,7 +122,7 @@ class EngineTest(unittest.TestCase):
         self.assertNotIn("milford", self.tt.asked)
         self.run_morning("2026-12-20")   # Sunday
         self.assertIn("milford", self.tt.asked)
-        self.assertIn("⚠️ Traffic this morning", self.titles("Wife"))
+        self.assertIn("🔴 Heads up: Milford +20 min · leave 20 min early", self.titles("Wife"))
 
     def test_crash_alert_worse_and_clear(self):
         self.run_morning("2026-12-17", changes={
@@ -130,25 +131,25 @@ class EngineTest(unittest.TestCase):
             "08:40": {"mason": 41},   # back to normal -> cleared
         })
         t = self.titles("Me")
-        self.assertEqual(t[0], "Morning drive check: all clear")
-        self.assertIn("⚠️ Mason: +12 min", t)
-        self.assertIn("🔺 Mason: getting worse, +20 min", t)
-        self.assertIn("✅ Mason: cleared up", t)
+        self.assertEqual(t[0], "🟢 All clear")
+        self.assertIn("🔴 Mason +12 min · leave 12 min early", t)
+        self.assertIn("🔺 Mason now +20 min · leave 20 min early", t)
+        self.assertIn("🟢 Mason cleared up · 41 min", t)
         self.assertEqual(len(t), 4)
-        alert = next(s for s in self.n.sent if s[1] == "⚠️ Mason: +12 min")
-        self.assertIn("a crash on I-275", alert[2])
-        self.assertIn("Other option: via OH-32, 65 min", alert[2])
+        alert = next(s for s in self.n.sent if s[1] == "🔴 Mason +12 min · leave 12 min early")
+        self.assertIn("🚧 A crash on I-275", alert[2])
+        self.assertIn("↪️ Backup: OH-32 · 65 min", alert[2])
         self.assertEqual(alert[3], "high")
 
     def test_slow_at_summary_time_no_double_alert(self):
         self.run_morning("2026-12-17", changes={"07:30": {"beechmont": 45}})  # +15 right at summary time
-        self.assertEqual(self.titles("Wife"), ["⚠️ Traffic this morning"])
-        self.assertIn("leave about 15 min early", self.n.sent[-1][2] if self.n.sent[-1][0] == "Wife"
+        self.assertEqual(self.titles("Wife"), ["🔴 Heads up: Beechmont +15 min · leave 15 min early"])
+        self.assertIn("Leave about 15 min earlier than usual", self.n.sent[-1][2] if self.n.sent[-1][0] == "Wife"
                       else next(s[2] for s in self.n.sent if s[0] == "Wife"))
 
     def test_small_wobble_no_alert(self):
         self.run_morning("2026-12-17", changes={"08:00": {"mason": 46}, "08:20": {"mason": 40}})
-        self.assertEqual(self.titles("Me"), ["Morning drive check: all clear"])
+        self.assertEqual(self.titles("Me"), ["🟢 All clear"])
 
     def test_outside_window_no_calls(self):
         self.run_morning("2026-12-17", start="10:00", end="23:59")
@@ -158,7 +159,7 @@ class EngineTest(unittest.TestCase):
     def test_outage_tells_admin_once(self):
         self.tt.fail = True
         self.run_morning("2026-12-17")
-        down = [s for s in self.n.sent if s[1] == "Headsup can't get traffic data"]
+        down = [s for s in self.n.sent if s[1] == "🚨 Headsup can't get traffic data"]
         self.assertEqual(len(down), 1)
         self.assertEqual(down[0][0], "Me")
 
@@ -170,8 +171,32 @@ class EngineTest(unittest.TestCase):
             self.run_morning(f"2026-12-{d}")
         self.n.sent.clear()
         self.run_morning("2026-12-24")
-        self.assertEqual(self.titles("Me"), ["Morning drive check: all clear"])
+        self.assertEqual(self.titles("Me"), ["🟢 All clear"])
         self.assertEqual(self.e.state.latest["mason"].normal_source, "yours")
+
+
+class ButtonsTest(EngineTest):
+    def test_directions_snooze_and_details(self):
+        self.e.cfg.settings.public_url = "http://box:8095"
+        self.run_morning("2026-12-17", changes={"07:50": {"mason": 52}})
+        click, acts = self.n.extra[[s[1] for s in self.n.sent].index("🔴 Mason +12 min · leave 12 min early")]
+        self.assertTrue(click.startswith("https://www.google.com/maps/dir/?api=1&destination=39.300000%2C-84.300000"))
+        self.assertEqual(acts, [("Directions", False), ("Snooze today", True), ("Details", False)])
+
+    def test_no_server_buttons_without_address(self):
+        self.run_morning("2026-12-17", end="07:31")
+        self.assertEqual(self.n.extra[0][1], [("Directions", False)])
+
+    def test_snooze_stops_today_only(self):
+        me = self.cfg.people[0]
+        self.assertIsNone(self.e.snooze("Me", "2026-12-17", "wrong"))
+        self.assertIs(self.e.snooze("Me", "2026-12-17", self.e.snooze_token("Me", "2026-12-17")), me)
+        self.assertEqual(self.titles("Me"), ["💤 Snoozed for today"])
+        self.run_morning("2026-12-17", changes={"07:50": {"mason": 52}})
+        self.assertEqual(self.titles("Me"), ["💤 Snoozed for today"])
+        self.assertNotIn("mason", self.tt.asked)  # nobody else watches Mason, so no checks either
+        self.run_morning("2026-12-18", changes={"07:00": {"mason": 40}})
+        self.assertEqual(self.titles("Me")[-1], "🟢 All clear")
 
 
 class ParseTest(unittest.TestCase):
@@ -335,18 +360,19 @@ class ArriveByTest(TripBase):
         # Mason usually 40 min, arrive 08:00 -> leave 07:20; watch 06:50-07:30 (the first guess is 30 min)
         times = sorted({t for t in self.tt.asked})
         self.assertEqual(times, ["mason"])
-        summary = next(s for s in self.n.sent if s[1].startswith("Morning"))
-        self.assertIn("leave by 7:20 AM", summary[2])
+        summary = next(s for s in self.n.sent if s[1].startswith("🟢 All clear"))
+        self.assertEqual(summary[1], "🟢 All clear · leave by 7:20 AM")
+        self.assertIn("🟢 Mason · 40 min · leave 7:20 AM", summary[2])
 
     def test_leave_by_in_alert(self):
         self.tt.minutes["mason"] = 55  # +15
         self.run_day("2026-12-17", "06:00", "08:00")
-        summary = next(s for s in self.n.sent if s[1] == "⚠️ Traffic this morning")
-        self.assertIn("For Mason, leave by 7:05 AM to arrive by 8:00 AM", summary[2])
+        summary = next(s for s in self.n.sent if s[1].startswith("🔴 Heads up"))
+        self.assertEqual(summary[1], "🔴 Heads up: Mason +15 min · leave by 7:05 AM")
         self.e.store.put("day:2026-12-18:summary:Me", True)  # next day: no summary, so a plain alert
         self.run_day("2026-12-18", "06:00", "08:00")
-        alert = next(s for s in self.n.sent if s[1].startswith("⚠️ Mason"))
-        self.assertIn("Leave by 7:05 AM to arrive by 8:00 AM", alert[2])
+        alert = next(s for s in self.n.sent if s[1].startswith("🔴 Mason"))
+        self.assertIn("🏁 Leave 7:05 AM → arrive 8:00 AM · usually 7:20 AM", alert[2])
 
     def test_drive_home_goes_the_other_way(self):
         seen = []
@@ -423,7 +449,7 @@ class WakeTest(TripBase):
         self.assertIn("10 min before your usual 6:50 AM alarm", w[0][2])
         when = next(t for t, title in self.at if title.startswith("⏰"))
         self.assertTrue("06:35" <= when <= "06:40", when)
-        self.assertFalse(any(s[1].startswith("⚠️ Mason") for s in self.n.sent))  # no second alert for the same slowdown
+        self.assertFalse(any(s[1].startswith("🔴 Mason") for s in self.n.sent))  # no second alert for the same slowdown
 
     def test_no_wake_up_when_paused_or_off(self):
         self.tt.minutes["mason"] = 55

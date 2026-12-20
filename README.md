@@ -14,15 +14,19 @@ with what's causing it, a faster way, and how much earlier to leave.
 ## What you get
 
 ```
-⚠️ Mason: +12 min
-52 min right now (normally 40).
-Cause: a crash on I-275 (+12 min).
-Fastest way now: via I-275 & I-71.
-Other option: via OH-32, 65 min.
-Leave about 12 min earlier than usual.
+🔴 Mason +12 min · leave by 7:08 AM
+52 min now · usually 40
+🚧 A crash on I-275 · +12 min
+🛣️ Fastest: I-275 & I-71
+↪️ Backup: OH-32 · 65 min
+🏁 Leave 7:08 AM → arrive 8:00 AM · usually 7:20 AM
+[ Directions ]  [ Snooze today ]  [ Details ]
 ```
 
-It follows up with **🔺 getting worse** if the delay grows by 5+ more minutes, and **✅ cleared up** when it's back to normal.
+Titles work like a traffic light: 🟢 normal, 🟡 a little slow, 🔴 leave early. The title always says what to do.
+Tap an alert to open directions in Google Maps, Apple Maps or Waze. **Snooze today** stops alerts until tomorrow.
+It follows up with **🔺 now +N min** if the delay grows by 5+ more minutes, and **🟢 cleared up** when it's back to normal.
+The Notifications tab on the settings page shows a live preview of every kind of alert.
 The morning summary (07:30 by default) lists every place, so it doesn't matter which store you're working at that day.
 
 ## Setup (about 15 minutes)
@@ -77,6 +81,8 @@ Status page: `http://<server>:8095` (it also works over Tailscale).
 | `paused_until` | | per person: no alerts until after this date (vacation, sick day) |
 | `wake`, `wake_at`, `ready` | off, 07:00, 25 | per person: wake up early when traffic means leaving sooner (needs an arrive-by trip) |
 | `phone` | android | per person: `android` rings through Do Not Disturb via ntfy; `iphone` uses a Shortcut that sets a Clock alarm (steps on the settings page) |
+| `maps` | auto | per person: which app Directions opens (`google`, `apple` or `waze`; auto picks by phone) |
+| `public_url` | | this page's address as your phone reaches it (for example over Tailscale). Adds **Snooze today** and **Details** buttons to alerts |
 | `holidays` | US | skip weekly trips on public holidays (`US`, `UK`, `CA` or `""`) |
 | `days_off` | | extra household days off |
 | `weather` | true | adds a weather line ("Snow likely 7–9am") from open-meteo.com |

@@ -1,0 +1,179 @@
+"""How Headsup's notifications look: one voice and one layout for ntfy and email.
+
+Every notification follows the same shape:
+
+    title:  <signal> <place> <what's happening> · <what to do>
+    body:   short lines, each led by a glyph, so the eye can jump to the one it wants
+
+Signals work like a traffic light: 🟢 normal, 🟡 a little slow, 🔴 slow enough to act on.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import time
+from urllib.parse import quote
+
+GREEN, AMBER, RED = "🟢", "🟡", "🔴"
+WORSE, WAKE, SNOOZE, ADMIN = "🔺", "⏰", "💤", "🚨"
+CAUSE, FASTEST, BACKUP, PLAN = "🚧", "🛣️", "↪️", "🏁"
+
+# Shown beside each notification on Android (ntfy downloads it; iPhone always shows the ntfy icon).
+ICON_URL = "https://raw.githubusercontent.com/DrNoisewater/Headsup/main/headsup/web/icon-day.png"
+
+
+@dataclass
+class Action:
+    label: str
+    url: str
+    background: bool = False  # True: the phone calls the address quietly (POST) instead of opening it
+
+
+@dataclass
+class Card:
+    title: str
+    body: str
+    priority: str = "default"
+    kind: str = "alert"
+    click: str = ""                       # opened when the notification itself is tapped
+    actions: list[Action] = field(default_factory=list)
+
+
+def mins(seconds: float) -> int:
+    return int(round(seconds / 60))
+
+
+def ampm(v: str | time | None) -> str:
+    """'07:05' -> '7:05 AM' for messages people read."""
+    if not v:
+        return ""
+    if isinstance(v, time):
+        v = v.strftime("%H:%M")
+    h, m = (int(x) for x in v.split(":")[:2])
+    return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+
+
+def signal(extra: int, alert_minutes: int) -> str:
+    if extra <= 2:
+        return GREEN
+    return RED if extra >= alert_minutes else AMBER
+
+
+def _cap(s: str) -> str:
+    return s[:1].upper() + s[1:]
+
+
+def _leave(leave: dict | None) -> str | None:
+    return ampm(leave["leave_by"]) if leave and leave.get("leave_by") else None
+
+
+def _todo(c, leave: dict | None) -> str:
+    """The 'what to do' half of a title."""
+    lb = _leave(leave)
+    if lb:
+        return f"leave by {lb}"
+    return f"leave {c.excess_min} min early" if c.excess_min > 0 else "leave as usual"
+
+
+def _cause(c) -> str | None:
+    if not c.best.holdups:
+        return None
+    h = c.best.holdups[0]
+    return f"{CAUSE} {_cap(h.what)} on {h.road} · +{mins(h.delay_s)} min"
+
+
+def _plan(c, leave: dict | None) -> str:
+    lb = _leave(leave)
+    if lb:
+        usual = ampm(leave.get("usual_leave"))
+        tail = f" · usually {usual}" if usual and usual != lb else ""
+        return f"{PLAN} Leave {lb} → arrive {ampm(leave['arrive_by'])}{tail}"
+    return f"{PLAN} Leave about {c.excess_min} min earlier than usual"
+
+
+def _detail(c, leave: dict | None) -> str:
+    b = c.best
+    lines = [f"{mins(b.travel_s)} min now · usually {mins(c.normal_s)}"]
+    if cause := _cause(c):
+        lines.append(cause)
+    lines.append(f"{FASTEST} Fastest: {b.via}")
+    others = [r for r in c.routes if r is not b]
+    if others:
+        o = min(others, key=lambda r: r.travel_s)
+        lines.append(f"{BACKUP} Backup: {o.via} · {mins(o.travel_s)} min")
+    lines.append(_plan(c, leave))
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ cards
+def slow(name: str, c, leave: dict | None) -> Card:
+    return Card(f"{RED} {name} +{c.excess_min} min · {_todo(c, leave)}", _detail(c, leave), "high")
+
+
+def worse(name: str, c, leave: dict | None) -> Card:
+    return Card(f"{WORSE} {name} now +{c.excess_min} min · {_todo(c, leave)}", _detail(c, leave), "high")
+
+
+def cleared(name: str, c, leave: dict | None) -> Card:
+    b = c.best
+    lines = [f"Back to normal: {mins(b.travel_s)} min via {b.via}."]
+    if _leave(leave):
+        lines.append(_plan(c, leave))
+    return Card(f"{GREEN} {name} cleared up · {mins(b.travel_s)} min", "\n".join(lines), "low")
+
+
+def summary(entries: list[tuple[str, object, dict | None]], alert_minutes: int, weather: str | None = None) -> Card:
+    """The morning (or afternoon) round-up. entries: (place name, check, leave info), fastest first."""
+    lines = []
+    for name, c, leave in entries:
+        ex = c.excess_min
+        tag = f" (+{ex})" if ex > 2 else ""
+        when = f" · leave {_leave(leave)}" if _leave(leave) else ""
+        lines.append(f"{signal(ex, alert_minutes)} {name} · {mins(c.best.travel_s)} min{tag}{when}")
+        if ex >= alert_minutes and (cause := _cause(c)):
+            lines.append(f"    {cause}")
+    if weather:
+        lines.append(weather)
+    slow_ones = [e for e in entries if e[1].excess_min >= alert_minutes]
+    if slow_ones:
+        name, c, leave = max(slow_ones, key=lambda e: e[1].excess_min)
+        if not _leave(leave):
+            lines.append(_plan(c, leave))
+        return Card(f"{RED} Heads up: {name} +{c.excess_min} min · {_todo(c, leave)}", "\n".join(lines), "high", "summary")
+    leaves = [e for e in entries if _leave(e[2])]
+    tail = f" · leave by {_leave(leaves[0][2])}" if len(leaves) == 1 else ""
+    return Card(f"{GREEN} All clear{tail}", "\n".join(lines), "low", "summary")
+
+
+def wake(plan: dict, c) -> Card:
+    lines = [f"{plan['place']} is slow: {plan['drive']} min · usually {plan['normally']}"]
+    if cause := _cause(c):
+        lines.append(cause)
+    lines.append(f"{PLAN} Leave {ampm(plan['leave_by'])} → arrive {ampm(plan['arrive_by'])}")
+    lines.append(f"{WAKE} {plan['minutes_early']} min before your usual {ampm(plan['usual'])} alarm")
+    return Card(f"{WAKE} Wake up · leave by {ampm(plan['leave_by'])}", "\n".join(lines), "urgent", "wake")
+
+
+def wake_test() -> Card:
+    return Card(f"{WAKE} Wake up · test",
+                "This is how Headsup wakes you when traffic means leaving early.\n"
+                "If it didn't ring loudly, check your phone's settings for urgent ntfy alerts.", "urgent", "wake")
+
+
+def snoozed() -> Card:
+    return Card(f"{SNOOZE} Snoozed for today", "No more Headsup alerts today.\nBack on watch tomorrow.", "low", "snooze")
+
+
+def admin(title: str, body: str) -> Card:
+    return Card(f"{ADMIN} {title}", body, "default", "admin")
+
+
+# ------------------------------------------------------------------ links
+def maps_url(app: str, lat: float, lon: float) -> str:
+    """Directions from wherever the phone is to (lat, lon), in the person's maps app."""
+    ll = quote(f"{lat:.6f},{lon:.6f}")
+    if app == "apple":
+        return f"https://maps.apple.com/?daddr={ll}&dirflg=d"
+    if app == "waze":
+        return f"https://waze.com/ul?ll={ll}&navigate=yes"
+    return f"https://www.google.com/maps/dir/?api=1&destination={ll}&travelmode=driving"

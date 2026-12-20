@@ -15,6 +15,7 @@ status_port = 8080    # inside the container; the server port is set in docker-c
 data_dir = "/data"
 holidays = "US"       # skip weekly trips on public holidays: US, UK, CA, or "" for none
 days_off = []        # extra household days off, e.g. ["2026-12-26"]
+# public_url = "http://myserver:8095"  # how your phone reaches this server: adds Snooze today + Details buttons to alerts
 weather = true        # add a weather line ("Snow likely 7-9am") to summaries (uses open-meteo.com)
 
 [ntfy]

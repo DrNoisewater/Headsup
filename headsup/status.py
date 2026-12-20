@@ -21,12 +21,12 @@ from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from typing import Callable
 
-from . import __version__, configio
+from . import __version__, cards, configio
 from .auth import COOKIE, SESSION_DAYS, Auth
 from .config import ConfigError, EmailConfig, NtfyConfig, parse, read_raw
 from .engine import Engine, ampm, mins
 from .notify import Notifier
-from .tomtom import TomTom, TomTomError
+from .tomtom import Holdup, Route, TomTom, TomTomError
 
 log = logging.getLogger("headsup.web")
 PAGE = Path(__file__).parent / "web" / "index.html"
@@ -34,6 +34,14 @@ ICONS = {"/icon-day.svg": "image/svg+xml", "/icon-night.svg": "image/svg+xml",
          "/icon-day.png": "image/png", "/icon-night.png": "image/png"}
 MAX_BODY = 256 * 1024
 SOURCE = {"yours": "your history", "tomtom": "TomTom typical"}
+SNOOZE_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Snooze Headsup</title><style>body{font:17px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;
+margin:0;background:#0f1115;color:#e8eaf0}main{text-align:center;padding:24px}button{font:inherit;font-weight:600;padding:12px 22px;
+border:0;border-radius:99px;background:#4f7cff;color:#fff;cursor:pointer}p{color:#b3bbc8}</style><main><div style="font-size:44px">💤</div>
+<h1>Snooze today's alerts?</h1><p>No more Headsup alerts for the rest of today. Back on watch tomorrow.</p>
+<button id=b>Snooze today</button><p id=m></p></main><script>b.onclick=async()=>{b.disabled=true;try{const r=await(await fetch(
+location.href,{method:"POST",headers:{"X-Headsup":"1"}})).json();m.textContent=r.ok?r.message:r.error}catch(e){m.textContent=
+"Couldn't reach Headsup."}};</script>"""
 
 
 def _timezones() -> list[str]:
@@ -111,7 +119,8 @@ class App:
                                holdup=(f"{b.holdups[0].what} on {b.holdups[0].road}" if b.holdups else ""))
                 rows.append(row)
             holiday = e.day_off(now.date())
-            paused = [p.name for p in e.cfg.people if p.paused(now.date())]
+            paused = [p.name + ("" if p.paused(now.date()) else " (today)") for p in e.cfg.people
+                      if p.paused(now.date()) or e.snoozed(p, now.date().isoformat())]
             wake = [self._wake_view(w) for w in (e.wake_plan(p, now) for p in e.cfg.people) if w]
             if e.weather and e.cfg.settings.weather and "home" in e.coords:
                 try:
@@ -256,13 +265,44 @@ class App:
         lat, lon, label = self._tomtom(body.get("api_key")).geocode(address)
         return {"ok": True, "lat": lat, "lon": lon, "label": label}
 
+    def preview(self, q: dict) -> dict:
+        """Sample notifications, built by the same code as the real ones, for the settings page."""
+        e = self.engine
+        alert = e.cfg.settings.alert_minutes if e else 8
+        place = str(q.get("place") or "Work")[:60]
+        base = (e.cfg.settings.public_url if e else "") or str(q.get("url") or "")
+        normal = 28 * 60
+        fast = Route(normal + 60, normal, 24 * 60, 0, 30000, "I-71")
+        slow = Route(normal + 14 * 60, normal, 24 * 60, 14 * 60, 30000, "I-71", [Holdup("I-71 N", "a crash", 14 * 60)])
+        back = Route(normal + 19 * 60, normal, 25 * 60, 0, 33000, "US-22")
+        check = lambda *r: SimpleNamespace(best=min(r, key=lambda x: x.travel_s), routes=list(r), normal_s=normal,
+                                           excess_min=mins(min(x.travel_s for x in r) - normal))
+        leave = {"leave_by": "07:38", "arrive_by": "08:30", "usual_leave": "08:01"}
+        calm = {"leave_by": "08:00", "arrive_by": "08:30", "usual_leave": "08:01"}
+        weather = "🌦 Light rain 7–9 AM · 41°F"
+        out = [("Morning summary", cards.summary([(place, check(fast), calm)], alert, weather)),
+               ("Slow traffic", cards.slow(place, check(slow, back), leave)),
+               ("Cleared up", cards.cleared(place, check(fast), calm)),
+               ("Snoozed", cards.snoozed())]
+        acts = lambda c: (["Directions"] if c.kind != "snooze" else []) + \
+            (["Snooze today"] if base and c.kind != "snooze" else []) + (["Details"] if base else [])
+        return {"cards": [{"label": label, "title": c.title, "body": c.body, "priority": c.priority, "actions": acts(c)}
+                          for label, c in out], "buttons": bool(base)}
+
+    def snooze(self, q: dict) -> dict:
+        p = self.engine and self.engine.snooze(str(q.get("p", "")), str(q.get("d", "")), str(q.get("t", "")))
+        if not p:
+            return {"ok": False, "error": "This snooze link isn't valid (it may be from another day)."}
+        return {"ok": True, "message": f"Snoozed {p.name} for today."}
+
     def test_ntfy(self, body: dict) -> dict:
         topic = str(body.get("topic") or "").strip()
         if not topic:
             return {"ok": False, "error": "Add a topic first"}
         server = (str(body.get("server") or "https://ntfy.sh")).strip().rstrip("/")
         cfg = SimpleNamespace(ntfy=NtfyConfig(server=server, token=self._secret(body.get("token"), "ntfy", "token")))
-        ok = Notifier(cfg)._ntfy(topic, "Headsup test 👋", "Alerts are working.", "default", ["car"])
+        ok = Notifier(cfg)._ntfy(topic, "👋 Headsup is connected", "Alerts will look like this.\nTap one to open directions.",
+                                 "default", [])
         return {"ok": True, "message": "Sent. Check the ntfy app."} if ok else \
             {"ok": False, "error": "Couldn't send. Check the ntfy server address (and token, if it needs one)."}
 
@@ -371,6 +411,8 @@ def make_handler(app: App):
                 if path == "/api/history":  # same drive times the public status shows, over time
                     q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2]).items()}
                     return self._json(200, app.history(q.get("route", ""), int(q.get("days", "21") or 21)))
+                if path == "/api/snooze":  # from an alert's Snooze button opened in a browser: confirm first
+                    return self._send(200, SNOOZE_PAGE, "text/html; charset=utf-8")
                 if path == "/api/auth":
                     return self._json(200, {"setup_needed": app.auth.setup_needed, "logged_in": self._logged_in()})
                 if path.startswith("/api/"):
@@ -381,6 +423,8 @@ def make_handler(app: App):
                     q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2]).items()}
                     if path == "/api/history":
                         return self._json(200, app.history(q.get("route", ""), int(q.get("days", "21") or 21)))
+                    if path == "/api/preview":
+                        return self._json(200, app.preview(q))
                     if path == "/api/sent":
                         items = app.engine.store.sent(int(q.get("limit", "100") or 100)) if app.engine else []
                         return self._json(200, {"items": items})
@@ -426,6 +470,9 @@ def make_handler(app: App):
                         return self._json(401, {"error": "Wrong password"})
                     app.auth.succeeded(ip)
                     return self._json(200, {"ok": True}, self._session_cookie(app.auth.new_session()))
+                if path == "/api/snooze":  # the Snooze button on an alert; the link carries its own key
+                    q = {k: v[0] for k, v in parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "").items()}
+                    return self._json(200, app.snooze(q))
                 if path == "/api/auth/logout":
                     return self._json(200, {"ok": True}, f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
 
