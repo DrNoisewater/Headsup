@@ -15,15 +15,14 @@ with what's causing it, a faster way, and how much earlier to leave.
 
 ```
 🔴 Mason +12 min · leave by 7:08 AM
-52 min now · usually 40
-🚧 A crash on I-275 · +12 min
-🛣️ Fastest: I-275 & I-71
-↪️ Backup: OH-32 · 65 min
-🏁 Leave 7:08 AM → arrive 8:00 AM · usually 7:20 AM
+52 min via I-275 · usually 40
+🚧 Crash on I-275
+❄️ Snow likely 7–9am
 [ Directions ]  [ Snooze today ]  [ Details ]
 ```
 
-Titles work like a traffic light: 🟢 normal, 🟡 a little slow, 🔴 leave early. The title always says what to do.
+Titles work like a traffic light: 🟢 normal, 🟡 a little slow, 🔴 leave early. The title always says what to do,
+the first line has the numbers, and the rest stays short: the cause, a backup route only if it's close, and weather only if it matters.
 Tap an alert to open directions in Google Maps, Apple Maps or Waze. **Snooze today** stops alerts until tomorrow.
 It follows up with **🔺 now +N min** if the delay grows by 5+ more minutes, and **🟢 cleared up** when it's back to normal.
 Weather stays quiet unless it could slow you down: "❄️ Snow likely 7–9am" goes at the bottom, and snow, ice or storms

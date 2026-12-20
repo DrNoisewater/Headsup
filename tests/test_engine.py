@@ -137,14 +137,13 @@ class EngineTest(unittest.TestCase):
         self.assertIn("🟢 Mason cleared up · 41 min", t)
         self.assertEqual(len(t), 4)
         alert = next(s for s in self.n.sent if s[1] == "🔴 Mason +12 min · leave 12 min early")
-        self.assertIn("🚧 A crash on I-275", alert[2])
-        self.assertIn("↪️ Backup: OH-32 · 65 min", alert[2])
+        self.assertEqual(alert[2], "52 min via I-275 & I-71 · usually 40\n🚧 Crash on I-275")
         self.assertEqual(alert[3], "high")
 
     def test_slow_at_summary_time_no_double_alert(self):
         self.run_morning("2026-12-17", changes={"07:30": {"beechmont": 45}})  # +15 right at summary time
         self.assertEqual(self.titles("Wife"), ["🔴 Heads up: Beechmont +15 min · leave 15 min early"])
-        self.assertIn("Leave about 15 min earlier than usual", self.n.sent[-1][2] if self.n.sent[-1][0] == "Wife"
+        self.assertIn("Beechmont 45 min (+15) · Crash on I-275", self.n.sent[-1][2] if self.n.sent[-1][0] == "Wife"
                       else next(s[2] for s in self.n.sent if s[0] == "Wife"))
 
     def test_small_wobble_no_alert(self):
@@ -199,6 +198,27 @@ class ButtonsTest(EngineTest):
         self.assertEqual(self.titles("Me")[-1], "🟢 All clear")
 
 
+class CardsTest(unittest.TestCase):
+    @staticmethod
+    def check(*minutes, normal=30):
+        from types import SimpleNamespace
+        routes = [Route(m * 60, None, None, 0, 1000, f"R{i}") for i, m in enumerate(minutes)]
+        best = min(routes, key=lambda r: r.travel_s)
+        return SimpleNamespace(best=best, routes=routes, normal_s=normal * 60, excess_min=round((best.travel_s - normal * 60) / 60))
+
+    def test_backup_only_when_close(self):
+        from headsup import cards
+        self.assertIn("↪️ Or R1, 44 min", cards.slow("Work", self.check(42, 44), None).body)
+        self.assertNotIn("↪️", cards.slow("Work", self.check(42, 50), None).body)
+
+    def test_many_places_get_a_signal_each(self):
+        from headsup import cards
+        c = cards.summary([("Gym", self.check(31), {"leave_by": "07:00", "arrive_by": "07:30"}),
+                           ("Work", self.check(45), None)], 8, (1, "Fog early, 6–8am"))
+        self.assertEqual(c.title, "🔴 Heads up: Work +15 min · leave 15 min early")
+        self.assertEqual(c.body, "🟢 Gym 31 min · leave 7:00 AM\n🔴 Work 45 min (+15)\n🌫️ Fog early, 6–8am")
+
+
 class FakeWeather:
     def __init__(self):
         self.by_day = {}  # date -> (severity, text)
@@ -237,7 +257,7 @@ class WeatherInAlertsTest(EngineTest):
         self.run_morning("2026-12-16", start="19:55", end="20:10")
         me = [s for s in self.n.sent if s[0] == "Me"]
         self.assertEqual([s[1] for s in me], ["❄️ Tomorrow: snow likely 6–9am"])
-        self.assertIn("🏁 Mason", me[0][2])
+        self.assertEqual(me[0][2], "Mason · allow extra time")
         self.assertEqual(self.w.asked[0][0], date(2026, 12, 17))
         self.n.sent.clear()
         self.w.by_day[date(2026, 12, 18)] = (2, "Heavy rain likely 7–9am")  # not worth a message the night before
@@ -414,7 +434,7 @@ class ArriveByTest(TripBase):
         self.assertEqual(times, ["mason"])
         summary = next(s for s in self.n.sent if s[1].startswith("🟢 All clear"))
         self.assertEqual(summary[1], "🟢 All clear · leave by 7:20 AM")
-        self.assertIn("🟢 Mason · 40 min · leave 7:20 AM", summary[2])
+        self.assertEqual(summary[2], "Mason 40 min via I-275 & I-71")
 
     def test_leave_by_in_alert(self):
         self.tt.minutes["mason"] = 55  # +15
@@ -424,7 +444,7 @@ class ArriveByTest(TripBase):
         self.e.store.put("day:2026-12-18:summary:Me", True)  # next day: no summary, so a plain alert
         self.run_day("2026-12-18", "06:00", "08:00")
         alert = next(s for s in self.n.sent if s[1].startswith("🔴 Mason"))
-        self.assertIn("🏁 Leave 7:05 AM → arrive 8:00 AM · usually 7:20 AM", alert[2])
+        self.assertEqual(alert[1], "🔴 Mason +15 min · leave by 7:05 AM")
 
     def test_drive_home_goes_the_other_way(self):
         seen = []
@@ -498,7 +518,7 @@ class WakeTest(TripBase):
         self.assertEqual(len(w), 1)
         self.assertEqual(w[0][3], "urgent")
         self.assertIn("leave by 7:05 AM", w[0][1])
-        self.assertIn("10 min before your usual 6:50 AM alarm", w[0][2])
+        self.assertIn("⏰ 10 min before your 6:50 AM alarm", w[0][2])
         when = next(t for t, title in self.at if title.startswith("⏰"))
         self.assertTrue("06:35" <= when <= "06:40", when)
         self.assertFalse(any(s[1].startswith("🔴 Mason") for s in self.n.sent))  # no second alert for the same slowdown
