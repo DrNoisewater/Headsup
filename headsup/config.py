@@ -104,6 +104,8 @@ class Settings:
     holidays: str = ""             # "", "US", "UK" or "CA": skip weekly trips on public holidays
     days_off: list = field(default_factory=list)  # extra whole-household days off, "YYYY-MM-DD"
     weather: bool = True           # add a weather line to summaries and alerts
+    evening_heads_up: bool = True  # the night before: warn about snow, ice or storms during tomorrow's drive
+    evening_at: str = "20:00"
     public_url: str = ""           # this page's address as phones reach it: lets alert buttons (Snooze, Details) work
 
 
@@ -245,6 +247,8 @@ def parse(raw: dict) -> Config:
         raise ConfigError("days_off must be a list of dates")
     settings.days_off = [_date(d, "A day off").isoformat() for d in settings.days_off]
     settings.weather = bool(settings.weather)
+    settings.evening_heads_up = bool(settings.evening_heads_up)
+    settings.evening_at = _time(str(settings.evening_at or "20:00"), "evening_at").strftime("%H:%M")
     settings.public_url = str(settings.public_url or "").strip().rstrip("/")
     if settings.public_url and not settings.public_url.startswith(("http://", "https://")):
         raise ConfigError("public_url must start with http:// or https://")

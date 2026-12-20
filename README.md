@@ -26,6 +26,8 @@ with what's causing it, a faster way, and how much earlier to leave.
 Titles work like a traffic light: 🟢 normal, 🟡 a little slow, 🔴 leave early. The title always says what to do.
 Tap an alert to open directions in Google Maps, Apple Maps or Waze. **Snooze today** stops alerts until tomorrow.
 It follows up with **🔺 now +N min** if the delay grows by 5+ more minutes, and **🟢 cleared up** when it's back to normal.
+Weather stays quiet unless it could slow you down: "❄️ Snow likely 7–9am" goes at the bottom, and snow, ice or storms
+also tag the title ("🟢 All clear · ❄️ snow"). If snow or ice is forecast for tomorrow's drive, you get a heads-up the evening before.
 The Notifications tab on the settings page shows a live preview of every kind of alert.
 The morning summary (07:30 by default) lists every place, so it doesn't matter which store you're working at that day.
 
@@ -85,7 +87,8 @@ Status page: `http://<server>:8095` (it also works over Tailscale).
 | `public_url` | | this page's address as your phone reaches it (for example over Tailscale). Adds **Snooze today** and **Details** buttons to alerts |
 | `holidays` | US | skip weekly trips on public holidays (`US`, `UK`, `CA` or `""`) |
 | `days_off` | | extra household days off |
-| `weather` | true | adds a weather line ("Snow likely 7–9am") from open-meteo.com |
+| `weather` | true | only when it could slow you down (storms, ice, snow, heavy rain, fog) during your drive: one line at the bottom of summaries, alerts and wake-ups; snow, ice and storms also tag the title. From open-meteo.com |
+| `evening_heads_up`, `evening_at` | true, 20:00 | the night before a drive, a heads-up if snow, ice or storms are forecast for it |
 | `summary_at` | 07:30 | morning summary time |
 | `summary` | always | `always`, `only_if_slow`, or `off` |
 | `alert_minutes` | 8 | how much slower than normal counts as slow |

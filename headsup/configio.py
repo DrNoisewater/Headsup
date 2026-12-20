@@ -57,6 +57,7 @@ def to_ui(raw: dict) -> tuple[dict, dict]:
             "worse_minutes": s.get("worse_minutes", 5), "clear_minutes": s.get("clear_minutes", 3),
             "holidays": s.get("holidays", ""), "days_off": [str(d) for d in s.get("days_off", [])],
             "weather": bool(s.get("weather", True)), "public_url": s.get("public_url", ""),
+            "evening_heads_up": bool(s.get("evening_heads_up", True)), "evening_at": s.get("evening_at", "20:00"),
         },
         "ntfy": {"server": n.get("server", "https://ntfy.sh"), "token": None if n.get("token") else ""},
         "email": {
@@ -168,6 +169,8 @@ def from_ui(ui: dict, old: dict, today: date | None = None) -> dict:
     raw["settings"]["days_off"] = sorted({d for d in (_date_out(x, "A day off") for x in (s.get("days_off") or []))
                                           if d and d >= today.isoformat()})
     raw["settings"]["weather"] = bool(s.get("weather", True))
+    raw["settings"]["evening_heads_up"] = bool(s.get("evening_heads_up", True))
+    raw["settings"]["evening_at"] = _str(s.get("evening_at"), "evening heads-up time", 5) or "20:00"
     url = _str(s.get("public_url"), "Headsup address", 200).rstrip("/")
     if url and not re.match(r"^https?://[^\s/]+", url):
         raise ConfigError("The Headsup address must start with http:// or https://")

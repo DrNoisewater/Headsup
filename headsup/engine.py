@@ -239,7 +239,7 @@ class Engine:
         # Checks run every few minutes: go off at the check nearest the wake time, never later.
         if now + timedelta(minutes=self.cfg.settings.poll_minutes / 2) < wake:
             return
-        self._send(person, cards.wake(plan, c), c.place, today)
+        self._send(person, cards.wake(plan, c, self.weather_info(person, now)), c.place, today)
         self.store.put(key, plan["alarm"])
         if c.excess_min >= self.cfg.settings.alert_minutes:  # this covers the usual slow-traffic alert
             self.store.put(f"day:{today}:alert:{person.name}:{c.place}", c.excess_min)
@@ -296,23 +296,62 @@ class Engine:
         s = self.cfg.settings
         return s.holidays == "US" or (s.timezone.startswith("America/") and s.holidays != "CA")
 
-    def weather_line(self, person: Person, now: datetime) -> str | None:
-        """A short weather warning for the times this person is driving today, if any."""
+    def _windows(self, person: Person, at: datetime, trips: list[Trip]) -> tuple[time, time]:
+        windows = [t.window(self.usual_s(t, at)) for t in trips]
+        return min(w[0] for w in windows), max(t.arrive_by or w[1] for t, w in zip(trips, windows))
+
+    def weather_info(self, person: Person, now: datetime) -> tuple[int, str] | None:
+        """(severity, text) for weather that could slow the drives this person is watching today, if any."""
         if not (self.weather and self.cfg.settings.weather and "home" in self.coords):
             return None
         trips = self.trips_now(person, now)
         if not trips:
             return None
-        windows = [t.window(self.usual_s(t, now)) for t in trips]
-        start = min(w[0] for w in windows)
-        end = max(t.arrive_by or w[1] for t, w in zip(trips, windows))
-        lat, lon = self.coords["home"]
+        start, end = self._windows(person, now, trips)
         try:
-            text = self.weather.warning(lat, lon, self.cfg.settings.timezone, now, start, end, self.fahrenheit())
+            return self.weather.hazard(*self.coords["home"], self.cfg.settings.timezone, now.date(), start, end,
+                                       self.fahrenheit())
         except Exception:  # weather is a nice-to-have; never let it stop alerts
             log.exception("Weather lookup failed")
             return None
-        return f"🌦 {text}" if text else None
+
+    def _maybe_evening(self, person: Person, now: datetime, today: str):
+        """The night before: a heads-up if snow, ice or storms are forecast for tomorrow's drive from home."""
+        s = self.cfg.settings
+        if not (s.weather and s.evening_heads_up and self.weather and "home" in self.coords):
+            return
+        h, m = (int(x) for x in s.evening_at.split(":"))
+        if now.time() < time(h, m):
+            return
+        key = f"day:{today}:evening:{person.name}"
+        if self.store.get(key):
+            return
+        self.store.put(key, True)  # once an evening, even if the forecast can't be read
+        tmrw = now + timedelta(days=1)
+        if person.paused(tmrw.date()):
+            return
+        off = bool(self.day_off(tmrw.date()))
+        trips = [t for t in person.trips if t.direction == "to" and t.runs_on(tmrw.date(), off)]
+        if not trips:
+            return
+        start, end = self._windows(person, tmrw, trips)
+        try:
+            wx = self.weather.hazard(*self.coords["home"], s.timezone, tmrw.date(), start, end, self.fahrenheit())
+        except Exception:
+            log.exception("Weather lookup failed")
+            return
+        if not wx or wx[0] < 3:  # only snow, ice and storms are worth a message the night before
+            return
+        drives = []
+        for t in sorted(trips, key=lambda t: self._windows(person, tmrw, [t])[0]):
+            usual = self.usual_s(t, tmrw)
+            leave = None
+            if t.mode == "arrive" and t.arrive_by and usual:
+                arrive = tmrw.replace(hour=t.arrive_by.hour, minute=t.arrive_by.minute, second=0, microsecond=0)
+                leave = hhmm(arrive - timedelta(seconds=usual))
+            if self._name(t.route) not in [d[0] for d in drives]:
+                drives.append((self._name(t.route), leave))
+        self._send(person, cards.evening(wx, drives, bool(self.wake_trip(person, tmrw))))
 
     # ------------------------------------------------------------------ tick
     def tick(self, now: datetime):
@@ -345,6 +384,8 @@ class Engine:
                              "\nYou won't get traffic alerts until this is fixed.")
 
         for person in self.cfg.people:
+            if not person.paused(now.date()):
+                self._maybe_evening(person, now, today)
             if person.name in waking and waking[person.name] in checks:
                 self._maybe_wake(person, checks[waking[person.name]], now, today)
 
@@ -412,7 +453,7 @@ class Engine:
             return
         slow = [c for c in mine if c.excess_min >= self.cfg.settings.alert_minutes]
         self.store.put(key, True)
-        weather = self.weather_line(person, now)
+        weather = self.weather_info(person, now)
         if person.summary == "only_if_slow" and not slow and not weather:
             return
         mine = sorted(mine, key=lambda c: c.best.travel_s)
@@ -433,10 +474,10 @@ class Engine:
         # sent: None = nothing sent today, 0 = alerted earlier but it cleared, N = last alert was +N min
         if not sent:
             if ex >= s.alert_minutes:
-                self._send(person, cards.slow(name, c, leave), c.place, today)
+                self._send(person, cards.slow(name, c, leave, self.weather_info(person, now) if now else None), c.place, today)
                 self.store.put(key, ex)
         elif ex >= sent + s.worse_minutes:
-            self._send(person, cards.worse(name, c, leave), c.place, today)
+            self._send(person, cards.worse(name, c, leave, self.weather_info(person, now) if now else None), c.place, today)
             self.store.put(key, ex)
         elif ex <= s.clear_minutes:
             self._send(person, cards.cleared(name, c, leave), c.place, today)

@@ -279,13 +279,14 @@ class App:
                                            excess_min=mins(min(x.travel_s for x in r) - normal))
         leave = {"leave_by": "07:38", "arrive_by": "08:30", "usual_leave": "08:01"}
         calm = {"leave_by": "08:00", "arrive_by": "08:30", "usual_leave": "08:01"}
-        weather = "🌦 Light rain 7–9 AM · 41°F"
-        out = [("Morning summary", cards.summary([(place, check(fast), calm)], alert, weather)),
-               ("Slow traffic", cards.slow(place, check(slow, back), leave)),
+        snow, fog = (3, "Snow likely 7–9am"), (1, "Fog early, 6–8am")
+        out = [("Evening heads-up", cards.evening((3, "Snow likely 6–9am"), [(place, "08:01")], False)),
+               ("Morning summary", cards.summary([(place, check(fast), calm)], alert, snow)),
+               ("Slow traffic", cards.slow(place, check(slow, back), leave, fog)),
                ("Cleared up", cards.cleared(place, check(fast), calm)),
                ("Snoozed", cards.snoozed())]
-        acts = lambda c: (["Directions"] if c.kind != "snooze" else []) + \
-            (["Snooze today"] if base and c.kind != "snooze" else []) + (["Details"] if base else [])
+        acts = lambda c: (["Directions"] if c.kind not in ("snooze", "weather") else []) + \
+            (["Snooze today"] if base and c.kind not in ("snooze", "weather") else []) + (["Details"] if base else [])
         return {"cards": [{"label": label, "title": c.title, "body": c.body, "priority": c.priority, "actions": acts(c)}
                           for label, c in out], "buttons": bool(base)}
 

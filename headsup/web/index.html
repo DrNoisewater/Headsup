@@ -230,7 +230,7 @@ nav.tabs button[aria-current=page]::before{width:4px;background:repeating-linear
   background:linear-gradient(170deg,#1b2a52 0%,#3a3d6e 45%,#a35d4c 82%,#f0a24a 100%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 12px 34px rgba(0,0,0,.35);position:relative;overflow:hidden}
 .phone .skel{height:86px;border-radius:18px;background:rgba(255,255,255,.12);margin:0}
 .note{position:relative;z-index:1;border-radius:18px;padding:11px 14px 12px 16px;color:#11131a;background:rgba(246,247,251,.86);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 4px 14px rgba(0,0,0,.18);animation:nin .5s cubic-bezier(.2,.8,.2,1) backwards}
-.note:nth-child(2){animation-delay:.08s}.note:nth-child(3){animation-delay:.16s}.note:nth-child(4){animation-delay:.24s}
+.note:nth-child(2){animation-delay:.08s}.note:nth-child(3){animation-delay:.16s}.note:nth-child(4){animation-delay:.24s}.note:nth-child(5){animation-delay:.32s}
 @keyframes nin{from{opacity:0;transform:translateY(10px) scale(.98)}}
 .note::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:4px;border-radius:0 4px 4px 0;background:var(--t)}
 .note.t-ok{--t:#1fa64a}.note.t-warn{--t:#e09400}.note.t-bad{--t:#e0323a}.note.t-calm{--t:#7a83a6}
@@ -531,7 +531,7 @@ async function loadConfig() {
   if (!r.ok) return false;
   const d = r.data; S.draft = clone(d.config); S.revision = d.revision; S.secrets = d.secrets || {}; S.labels = d.labels || {}; S.info = d.info || {}; S.timezones = d.timezones || [];
   S.usual = d.usual || {};
-  const st = S.draft.settings; st.holidays = st.holidays || ""; st.days_off = (st.days_off || []).slice(); st.weather = !!st.weather; st.public_url = st.public_url || "";
+  const st = S.draft.settings; st.holidays = st.holidays || ""; st.days_off = (st.days_off || []).slice(); st.weather = !!st.weather; st.public_url = st.public_url || ""; st.evening_heads_up = st.evening_heads_up !== false; st.evening_at = st.evening_at || "20:00";
   S.draft.people.forEach(p => {
     p.admin = !!p.admin; p.paused_until = p.paused_until || null;
     p.wake = !!p.wake; p.wake_at = p.wake_at || "07:00"; p.ready = p.ready == null ? 25 : p.ready; p.phone = p.phone === "iphone" ? "iphone" : "android"; p.maps = ["google", "apple", "waze"].includes(p.maps) ? p.maps : "";
@@ -1149,8 +1149,10 @@ function daysOffCard() {
     h("div", { class: "muted small" }, "No alerts or summaries on these days. One-off trips still run."),
     field("Skip public holidays", sel), holsList(),
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Extra days off (whole household)"), chips, h("div", { class: "inline", style: "margin-top:8px" }, dIn, addBtn), h("div", { class: "hint" }, "For example an office closure. Past dates are dropped when you save.")),
-    toggle("Weather in summaries", s.weather, v => { s.weather = v; render(); }),
-    h("div", { class: "hint", style: "margin-top:-6px" }, "Adds a line like 'Snow likely 7–9am' to morning summaries and alerts (uses open-meteo.com, free)."));
+    toggle("Weather that affects driving", s.weather, v => { s.weather = v; render(); }),
+    h("div", { class: "hint", style: "margin-top:-6px" }, "Only when it could slow you down (storms, ice, snow, heavy rain, fog) during your drive: one line at the bottom of summaries, alerts and wake-ups. Snow, ice and storms also show in the title. Clear days stay quiet. Uses open-meteo.com, free."),
+    s.weather && toggle("Evening heads-up for snow, ice and storms", s.evening_heads_up, v => { s.evening_heads_up = v; render(); }),
+    s.weather && s.evening_heads_up && field("Heads-up time", textIn(s, "evening_at", { type: "time" }), { hint: "The night before a drive, only if snow, ice or storms are forecast for it." }));
 }
 
 /* ---------- Notifications tab ---------- */
@@ -1185,7 +1187,7 @@ function previewCard() {
     h("p", { class: "muted small", style: "margin:2px 0 0" }, "The title tells you what to do at a glance: green is normal, amber is a little slow, red means leave early. Tap one to open directions."), box);
 }
 function noteEl(n) {
-  const sig = n.title.match(/^\S+/)[0], tone = { "🟢": "ok", "🟡": "warn", "🔴": "bad", "🔺": "bad", "⏰": "bad", "💤": "calm", "🚨": "warn" }[sig] || "calm";
+  const sig = n.title.match(/^\S+/)[0], tone = { "🟢": "ok", "🟡": "warn", "🔴": "bad", "🔺": "bad", "⏰": "bad", "💤": "calm", "🚨": "warn", "❄️": "warn", "🧊": "warn", "⛈️": "warn" }[sig] || "calm";
   return h("div", { class: "note t-" + tone },
     h("div", { class: "nh" }, h("img", { src: "/icon-day.png", alt: "", width: 18, height: 18 }), h("span", {}, "Headsup"), h("span", { class: "nk" }, "· " + n.label), h("span", { class: "nt" }, "now")),
     h("div", { class: "ntitle" }, n.title), h("div", { class: "nbody" }, n.body),

@@ -199,6 +199,58 @@ class ButtonsTest(EngineTest):
         self.assertEqual(self.titles("Me")[-1], "🟢 All clear")
 
 
+class FakeWeather:
+    def __init__(self):
+        self.by_day = {}  # date -> (severity, text)
+        self.asked = []
+
+    def hazard(self, lat, lon, tz, day, start, end, fahrenheit):
+        self.asked.append((day, start, end))
+        return self.by_day.get(day)
+
+
+class WeatherInAlertsTest(EngineTest):
+    def setUp(self):
+        super().setUp()
+        self.w = FakeWeather()
+        self.e.weather = self.w
+
+    def test_quiet_when_clear(self):
+        self.run_morning("2026-12-17")
+        self.assertEqual(self.titles("Me"), ["🟢 All clear"])
+        self.assertNotIn("❄️", self.n.sent[0][2])
+
+    def test_snow_tags_title_and_fog_stays_in_body(self):
+        self.w.by_day[date(2026, 12, 17)] = (3, "Snow likely 7–9am")
+        self.run_morning("2026-12-17", changes={"07:50": {"mason": 52}})
+        self.assertEqual(self.titles("Me")[0], "🟢 All clear · ❄️ snow")
+        self.assertTrue(self.n.sent[0][2].endswith("❄️ Snow likely 7–9am"))
+        self.assertEqual(self.titles("Wife"), ["🟢 All clear · ❄️ snow"])  # only_if_slow, but snow counts
+        self.assertIn("🔴 Mason +12 min · leave 12 min early · ❄️ snow", self.titles("Me"))
+        self.w.by_day[date(2026, 12, 18)] = (1, "Fog early, 6–8am")
+        self.run_morning("2026-12-18", changes={"07:00": {"mason": 40}, "07:50": {"mason": 52}})
+        alert = next(s for s in self.n.sent if s[1] == "🔴 Mason +12 min · leave 12 min early")
+        self.assertTrue(alert[2].endswith("🌫️ Fog early, 6–8am"))
+
+    def test_evening_heads_up_for_snow_only(self):
+        self.w.by_day[date(2026, 12, 17)] = (3, "Snow likely 6–9am")
+        self.run_morning("2026-12-16", start="19:55", end="20:10")
+        me = [s for s in self.n.sent if s[0] == "Me"]
+        self.assertEqual([s[1] for s in me], ["❄️ Tomorrow: snow likely 6–9am"])
+        self.assertIn("🏁 Mason", me[0][2])
+        self.assertEqual(self.w.asked[0][0], date(2026, 12, 17))
+        self.n.sent.clear()
+        self.w.by_day[date(2026, 12, 18)] = (2, "Heavy rain likely 7–9am")  # not worth a message the night before
+        self.run_morning("2026-12-17", start="19:55", end="20:10")
+        self.assertEqual(self.n.sent, [])
+
+    def test_no_evening_heads_up_without_a_drive_tomorrow(self):
+        self.e.cfg.settings.days_off = ["2026-12-19"]  # a day off: no drive tomorrow
+        self.w.by_day[date(2026, 12, 19)] = (4, "Freezing rain likely 7–9am")
+        self.run_morning("2026-12-18", start="19:55", end="20:10")
+        self.assertEqual(self.titles("Me"), [])
+
+
 class ParseTest(unittest.TestCase):
     def test_parse_tomtom_route(self):
         raw = {

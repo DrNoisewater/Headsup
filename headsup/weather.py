@@ -114,8 +114,13 @@ class Weather:
             return None
 
     def _warning(self, data, now, start, end):
+        hit = self._hazard(data, now.date(), start, end)
+        return hit[1] if hit else None
+
+    def _hazard(self, data, day, start, end):
+        """(severity, text) for the worst weather on `day` between start and end, or None. Severity as _category."""
         found = {}  # category -> list of (hour, probability)
-        for h, i in self._hours(data, now.date()):
+        for h, i in self._hours(data, day):
             if not (start.hour <= h <= end.hour):
                 continue
             cat = _category(self._get(data, "weather_code", i),
@@ -133,21 +138,26 @@ class Weather:
         likely = max(p for _, p in hrs) >= LIKELY_PCT
         word = "likely" if likely else "possible"
         if cat == 5:
-            return "Thunderstorms " + span
+            return cat, "Thunderstorms " + span
         if cat == 4:
-            return "Freezing rain %s %s" % (word, span)
+            return cat, "Freezing rain %s %s" % (word, span)
         if cat == 3:
-            return "Snow %s %s" % (word, span)
+            return cat, "Snow %s %s" % (word, span)
         if cat == 2:
-            return "Heavy rain %s %s" % (word, span)
-        return ("Fog early, " if first < 9 and first != last else "Fog ") + span
+            return cat, "Heavy rain %s %s" % (word, span)
+        return cat, ("Fog early, " if first < 9 and first != last else "Fog ") + span
 
     def warning(self, lat, lon, tz, now, start, end, fahrenheit):
+        hit = self.hazard(lat, lon, tz, now.date(), start, end, fahrenheit)
+        return hit[1] if hit else None
+
+    def hazard(self, lat, lon, tz, day, start, end, fahrenheit):
+        """(severity, text) for driving-relevant weather on `day` (today or tomorrow) between start and end."""
         data = self._data(lat, lon, tz, fahrenheit)
         if data is None:
             return None
         try:
-            return self._warning(data, now, start, end)
+            return self._hazard(data, day, start, end)
         except Exception as exc:
             log.warning("Weather parse failed: %s", exc)
             return None

@@ -6,6 +6,9 @@ Every notification follows the same shape:
     body:   short lines, each led by a glyph, so the eye can jump to the one it wants
 
 Signals work like a traffic light: 🟢 normal, 🟡 a little slow, 🔴 slow enough to act on.
+
+Weather stays quiet: it only appears when it could change the drive, as one line at the bottom.
+Snow, ice and storms also get a short tag at the end of the title, since roads can turn slow after the check.
 """
 
 from __future__ import annotations
@@ -17,6 +20,10 @@ from urllib.parse import quote
 GREEN, AMBER, RED = "🟢", "🟡", "🔴"
 WORSE, WAKE, SNOOZE, ADMIN = "🔺", "⏰", "💤", "🚨"
 CAUSE, FASTEST, BACKUP, PLAN = "🚧", "🛣️", "↪️", "🏁"
+
+# Weather by severity (headsup.weather._category): 5 storm, 4 ice, 3 snow, 2 heavy rain, 1 fog
+SKY = {5: "⛈️", 4: "🧊", 3: "❄️", 2: "🌧️", 1: "🌫️"}
+SKY_WORD = {5: "storms", 4: "ice", 3: "snow"}  # serious enough for the title
 
 # Shown beside each notification on Android (ntfy downloads it; iPhone always shows the ntfy icon).
 ICON_URL = "https://raw.githubusercontent.com/DrNoisewater/Headsup/main/headsup/web/icon-day.png"
@@ -91,7 +98,15 @@ def _plan(c, leave: dict | None) -> str:
     return f"{PLAN} Leave about {c.excess_min} min earlier than usual"
 
 
-def _detail(c, leave: dict | None) -> str:
+def sky_line(wx: tuple[int, str] | None) -> str | None:
+    return f"{SKY.get(wx[0], '🌦️')} {wx[1]}" if wx else None
+
+
+def _sky_tag(wx: tuple[int, str] | None) -> str:
+    return f" · {SKY[wx[0]]} {SKY_WORD[wx[0]]}" if wx and wx[0] in SKY_WORD else ""
+
+
+def _detail(c, leave: dict | None, wx=None) -> str:
     b = c.best
     lines = [f"{mins(b.travel_s)} min now · usually {mins(c.normal_s)}"]
     if cause := _cause(c):
@@ -102,16 +117,18 @@ def _detail(c, leave: dict | None) -> str:
         o = min(others, key=lambda r: r.travel_s)
         lines.append(f"{BACKUP} Backup: {o.via} · {mins(o.travel_s)} min")
     lines.append(_plan(c, leave))
+    if sky := sky_line(wx):
+        lines.append(sky)
     return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ cards
-def slow(name: str, c, leave: dict | None) -> Card:
-    return Card(f"{RED} {name} +{c.excess_min} min · {_todo(c, leave)}", _detail(c, leave), "high")
+def slow(name: str, c, leave: dict | None, wx=None) -> Card:
+    return Card(f"{RED} {name} +{c.excess_min} min · {_todo(c, leave)}{_sky_tag(wx)}", _detail(c, leave, wx), "high")
 
 
-def worse(name: str, c, leave: dict | None) -> Card:
-    return Card(f"{WORSE} {name} now +{c.excess_min} min · {_todo(c, leave)}", _detail(c, leave), "high")
+def worse(name: str, c, leave: dict | None, wx=None) -> Card:
+    return Card(f"{WORSE} {name} now +{c.excess_min} min · {_todo(c, leave)}{_sky_tag(wx)}", _detail(c, leave, wx), "high")
 
 
 def cleared(name: str, c, leave: dict | None) -> Card:
@@ -122,7 +139,7 @@ def cleared(name: str, c, leave: dict | None) -> Card:
     return Card(f"{GREEN} {name} cleared up · {mins(b.travel_s)} min", "\n".join(lines), "low")
 
 
-def summary(entries: list[tuple[str, object, dict | None]], alert_minutes: int, weather: str | None = None) -> Card:
+def summary(entries: list[tuple[str, object, dict | None]], alert_minutes: int, wx=None) -> Card:
     """The morning (or afternoon) round-up. entries: (place name, check, leave info), fastest first."""
     lines = []
     for name, c, leave in entries:
@@ -132,26 +149,40 @@ def summary(entries: list[tuple[str, object, dict | None]], alert_minutes: int, 
         lines.append(f"{signal(ex, alert_minutes)} {name} · {mins(c.best.travel_s)} min{tag}{when}")
         if ex >= alert_minutes and (cause := _cause(c)):
             lines.append(f"    {cause}")
-    if weather:
-        lines.append(weather)
+    if sky := sky_line(wx):
+        lines.append(sky)
     slow_ones = [e for e in entries if e[1].excess_min >= alert_minutes]
     if slow_ones:
         name, c, leave = max(slow_ones, key=lambda e: e[1].excess_min)
         if not _leave(leave):
             lines.append(_plan(c, leave))
-        return Card(f"{RED} Heads up: {name} +{c.excess_min} min · {_todo(c, leave)}", "\n".join(lines), "high", "summary")
+        return Card(f"{RED} Heads up: {name} +{c.excess_min} min · {_todo(c, leave)}{_sky_tag(wx)}", "\n".join(lines),
+                    "high", "summary")
     leaves = [e for e in entries if _leave(e[2])]
     tail = f" · leave by {_leave(leaves[0][2])}" if len(leaves) == 1 else ""
-    return Card(f"{GREEN} All clear{tail}", "\n".join(lines), "low", "summary")
+    return Card(f"{GREEN} All clear{tail}{_sky_tag(wx)}", "\n".join(lines), "default" if _sky_tag(wx) else "low", "summary")
 
 
-def wake(plan: dict, c) -> Card:
+def wake(plan: dict, c, wx=None) -> Card:
     lines = [f"{plan['place']} is slow: {plan['drive']} min · usually {plan['normally']}"]
     if cause := _cause(c):
         lines.append(cause)
     lines.append(f"{PLAN} Leave {ampm(plan['leave_by'])} → arrive {ampm(plan['arrive_by'])}")
     lines.append(f"{WAKE} {plan['minutes_early']} min before your usual {ampm(plan['usual'])} alarm")
+    if sky := sky_line(wx):
+        lines.append(sky)
     return Card(f"{WAKE} Wake up · leave by {ampm(plan['leave_by'])}", "\n".join(lines), "urgent", "wake")
+
+
+def evening(wx: tuple[int, str], drives: list[tuple[str, str | None]], wake_on: bool) -> Card:
+    """The night before: snow, ice or storms forecast during tomorrow's drive. drives: (place, usual leave HH:MM)."""
+    lines = []
+    for place, leave in drives:
+        lines.append(f"{PLAN} {place}" + (f" · usually leave {ampm(leave)}" if leave else ""))
+    lines.append("Roads may be slow. Plan a few extra minutes.")
+    lines.append(f"{WAKE} Your wake-up is on: Headsup will get you up early if the roads are slow." if wake_on else
+                 "Headsup checks the roads before you go and will tell you when to leave.")
+    return Card(f"{SKY.get(wx[0], '🌦️')} Tomorrow: {wx[1][:1].lower() + wx[1][1:]}", "\n".join(lines), "default", "weather")
 
 
 def wake_test() -> Card:
@@ -161,7 +192,7 @@ def wake_test() -> Card:
 
 
 def snoozed() -> Card:
-    return Card(f"{SNOOZE} Snoozed for today", "No more Headsup alerts today.\nBack on watch tomorrow.", "low", "snooze")
+    return Card(f"{SNOOZE} Snoozed for today", "No more traffic alerts today.\nBack on watch tomorrow.", "low", "snooze")
 
 
 def admin(title: str, body: str) -> Card:
