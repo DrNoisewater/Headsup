@@ -9,6 +9,8 @@ import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from . import __version__
+
 BASE = "https://api.tomtom.com"
 
 # TPEG cause codes TomTom uses in traffic sections (subset we care about).
@@ -39,14 +41,24 @@ class Route:
     holdups: list[Holdup] = field(default_factory=list)
 
 
+def countries(holidays: str, timezone: str) -> str:
+    """Where to look up addresses: the holiday country, or a guess from the timezone ("" = anywhere)."""
+    if holidays:
+        return {"UK": "GB"}.get(holidays, holidays)
+    if timezone.startswith("America/"):
+        return "US,CA"
+    return "GB" if timezone == "Europe/London" else ""
+
+
 class TomTom:
-    def __init__(self, key: str, timeout: int = 20):
+    def __init__(self, key: str, timeout: int = 20, country: str = "US"):
         self.key = key
         self.timeout = timeout
+        self.country = country  # TomTom countrySet for addresses, e.g. "US" or "US,CA"; "" for anywhere
 
     def _get(self, path: str, params: dict) -> dict:
         query = urllib.parse.urlencode({**params, "key": self.key})
-        req = urllib.request.Request(f"{BASE}{path}?{query}", headers={"User-Agent": "Headsup/0.1"})
+        req = urllib.request.Request(f"{BASE}{path}?{query}", headers={"User-Agent": f"Headsup/{__version__}"})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 return json.load(r)
@@ -60,7 +72,7 @@ class TomTom:
 
     def geocode(self, address: str) -> tuple[float, float, str]:
         data = self._get(f"/search/2/geocode/{urllib.parse.quote(address)}.json",
-                         {"limit": 1, "countrySet": "US"})
+                         {"limit": 1, **({"countrySet": self.country} if self.country else {})})
         results = data.get("results") or []
         if not results:
             raise TomTomError(f"TomTom couldn't find the address {address!r}")
@@ -98,7 +110,7 @@ def parse_route(r: dict) -> Route:
     # Which roads carry most of the distance -> "via I-275 & OH-32"
     per_road: dict[str, int] = defaultdict(int)
     for i, ins in enumerate(instructions):
-        nxt = instructions[i + 1]["routeOffsetInMeters"] if i + 1 < len(instructions) else total
+        nxt = instructions[i + 1].get("routeOffsetInMeters", total) if i + 1 < len(instructions) else total
         name = _road_name(ins)
         if name:
             per_road[name] += max(0, nxt - ins.get("routeOffsetInMeters", 0))

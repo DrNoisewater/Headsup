@@ -7,15 +7,17 @@ import hmac
 import logging
 import secrets
 import threading
+import time as clock
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from urllib.parse import urlencode
 
 from . import cards
-from .cards import Action, Card, ampm, mins
+from .cards import Action, Card, mins
 from .config import Config, Person, Place, Trip
 from .notify import Notifier
 from .store import Store
-from .tomtom import Route, TomTomError
+from .tomtom import Route, TomTomError, countries
 
 log = logging.getLogger("headsup.engine")
 
@@ -69,7 +71,15 @@ class Engine:
         self.state = State()
         self.coords: dict[str, tuple[float, float]] = {}
         self.labels: dict[str, str] = {}
+        self.geo_failed: dict[str, tuple[float, str]] = {}  # place key -> (when to try again, the problem)
         self.lock = threading.RLock()  # the settings page swaps config while the loop runs
+        self._provider_settings()
+
+    def _provider_settings(self):
+        if hasattr(self.provider, "key"):
+            self.provider.key = self.cfg.tomtom_key
+        if hasattr(self.provider, "country"):
+            self.provider.country = countries(self.cfg.settings.holidays, self.cfg.settings.timezone)
 
     def apply_config(self, cfg: Config) -> list[str]:
         """Switch to new settings without a restart. Returns address problems."""
@@ -87,10 +97,10 @@ class Engine:
                     self.state.errors.pop(key, None)
             if self.cfg.home.key not in self.coords:  # home moved: every drive time changed
                 self.state.latest.clear()
+            self.geo_failed.clear()  # a new address or key: look again straight away
             self.cfg = cfg
             self.notifier.cfg = cfg
-            if hasattr(self.provider, "key"):
-                self.provider.key = cfg.tomtom_key
+            self._provider_settings()
             return self.resolve()
 
     # ------------------------------------------------------------------ setup
@@ -108,16 +118,24 @@ class Engine:
         log.info("Found %s -> %s (%.5f, %.5f)", place.address, label, lat, lon)
         return lat, lon
 
+    GEOCODE_RETRY_S = 30 * 60  # an address TomTom can't find is looked up again this often, not every minute
+
     def resolve(self) -> list[str]:
         """Geocode home and every place. Returns problems (empty list = all good)."""
         problems = []
         for place in [self.cfg.home, *self.cfg.places.values()]:
             if place.key in self.coords:
                 continue
+            failed = self.geo_failed.get(place.key)
+            if failed and clock.monotonic() < failed[0]:
+                problems.append(failed[1])
+                continue
             try:
                 self.coords[place.key] = self._locate(place)
+                self.geo_failed.pop(place.key, None)
             except TomTomError as e:
                 problems.append(f"{place.name}: {e}")
+                self.geo_failed[place.key] = (clock.monotonic() + self.GEOCODE_RETRY_S, problems[-1])
         return problems
 
     # ------------------------------------------------------------- schedule
@@ -370,7 +388,8 @@ class Engine:
     def _tick(self, now: datetime):
         today = now.date().isoformat()
         problems = self.resolve()
-        watching = {p.name: [] if self.snoozed(p, today) else self.places_now(p, now) for p in self.cfg.people}
+        snoozed = {p.name for p in self.cfg.people if self.snoozed(p, today)}
+        watching = {p.name: [] if p.name in snoozed else self.places_now(p, now) for p in self.cfg.people}
         active = [p for p in self.cfg.people if watching[p.name]]
         if problems and active:
             self._admin_once(today, "geocode", "Headsup can't find an address",
@@ -378,7 +397,7 @@ class Engine:
 
         # Before someone's usual alarm, check the drive their wake-up depends on.
         waking = {p.name: self.wake_trip(p, now).route for p in self.cfg.people
-                  if self.wake_window(p, now) and not self.snoozed(p, today)}
+                  if p.name not in snoozed and self.wake_window(p, now)}
 
         # Check every route someone active is watching.
         checks: dict[str, Check] = {}
@@ -420,8 +439,10 @@ class Engine:
             card.actions.append(Action("Snooze today", self.snooze_url(person, today), background=True))
         if base:
             card.actions.append(Action("Details", base + "/"))
+            if not card.click and card.kind == "admin":
+                card.click = base + "/"  # tapping a "Headsup is broken" message opens the settings page
         self.notifier.send(person, card.title, card.body, card.priority, [], kind=card.kind,
-                           click=card.click, actions=card.actions)
+                           click=card.click, actions=card.actions, icon=card.icon, sequence=card.sequence)
 
     # ---------------------------------------------------------------- snooze
     def _secret(self) -> str:
@@ -436,7 +457,6 @@ class Engine:
         return hmac.new(self._secret().encode(), msg.encode(), hashlib.sha256).hexdigest()[:32]
 
     def _signed_url(self, what: str, person: Person, day: str) -> str:
-        from urllib.parse import urlencode
         q = urlencode({"p": person.name, "d": day, "t": self.snooze_token(person.name, day, what)})
         return f"{self.cfg.settings.public_url}/api/{what}?{q}"
 
@@ -455,9 +475,7 @@ class Engine:
             if not self.store.get(key):
                 self.store.put(key, self.EARLY_MIN)
                 at = datetime.combine(date.fromisoformat(day), person.wake_at) - timedelta(minutes=self.EARLY_MIN)
-                self._send(person, Card(f"⏰ Alarm set · {ampm(hhmm(at))} tomorrow",
-                                        f"{self.EARLY_MIN} min before your usual {ampm(person.wake_at)} · "
-                                        "earlier if traffic is slow", "low", "wake"))
+                self._send(person, cards.alarm_set(hhmm(at), person.wake_at, self.EARLY_MIN))
         return {"person": person.name, "minutes": self.EARLY_MIN}
 
     def snoozed(self, person: Person, day: str) -> bool:
@@ -494,24 +512,32 @@ class Engine:
         for c in slow:
             self.store.put(f"day:{today}:alert:{person.name}:{c.place}", c.excess_min)
 
+    @staticmethod
+    def alert_sequence(person: Person, route: str, today: str) -> str:
+        """One id per person, route and day: 'now +18 min' and 'cleared up' replace the first alert on the phone."""
+        return "hu" + hashlib.sha256(f"{person.name}|{route}|{today}".encode()).hexdigest()[:20]
+
     def _maybe_alert(self, person: Person, c: Check, today: str, now: datetime | None = None):
         s = self.cfg.settings
         key = f"day:{today}:alert:{person.name}:{c.place}"
         sent = self.store.get(key)
         ex = c.excess_min
-        name = self._name(c.place)
-        leave = self._my_leave(person, c, now) if now else None
         # sent: None = nothing sent today, 0 = alerted earlier but it cleared, N = last alert was +N min
         if not sent:
-            if ex >= s.alert_minutes:
-                self._send(person, cards.slow(name, c, leave, self.weather_info(person, now) if now else None), c.place, today)
-                self.store.put(key, ex)
+            if ex < s.alert_minutes:
+                return
+            make, after = cards.slow, ex
         elif ex >= sent + s.worse_minutes:
-            self._send(person, cards.worse(name, c, leave, self.weather_info(person, now) if now else None), c.place, today)
-            self.store.put(key, ex)
+            make, after = cards.worse, ex
         elif ex <= s.clear_minutes:
-            self._send(person, cards.cleared(name, c, leave, self.weather_info(person, now) if now else None), c.place, today)
-            self.store.put(key, 0)
+            make, after = cards.cleared, 0
+        else:
+            return
+        leave = self._my_leave(person, c, now) if now else None
+        card = make(self._name(c.place), c, leave, self.weather_info(person, now) if now else None)
+        card.sequence = self.alert_sequence(person, c.place, today)
+        self._send(person, card, c.place, today)
+        self.store.put(key, after)
 
     def _admin_once(self, today: str, what: str, title: str, body: str):
         key = f"day:{today}:admin:{what}"

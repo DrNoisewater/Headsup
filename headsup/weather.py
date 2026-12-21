@@ -11,6 +11,7 @@ log = logging.getLogger("headsup.weather")
 
 URL = "https://api.open-meteo.com/v1/forecast"
 CACHE_SECONDS = 60 * 60
+RETRY_SECONDS = 10 * 60  # after a failed lookup, wait this long before asking again (alerts never wait on it)
 LIKELY_PCT = 40
 
 # WMO code -> (icon, text)
@@ -107,7 +108,7 @@ class Weather:
         key = (round(lat, 2), round(lon, 2), tz, bool(fahrenheit))
         with self._lock:
             hit = self._cache.get(key)
-            if hit and _time.monotonic() - hit[0] < CACHE_SECONDS:
+            if hit and _time.monotonic() - hit[0] < (CACHE_SECONDS if hit[1] is not None else RETRY_SECONDS):
                 return hit[1]
             query = urllib.parse.urlencode({
                 "latitude": key[0], "longitude": key[1],
@@ -123,7 +124,11 @@ class Weather:
                 if not self._warned:
                     self._warned = True
                     log.warning("Weather lookup failed: %s", exc)
+                self._cache[key] = (_time.monotonic(), None)
                 return None
+            if self._warned:
+                self._warned = False
+                log.info("Weather lookups are working again")
             self._cache[key] = (_time.monotonic(), data)
             return data
 
@@ -175,10 +180,6 @@ class Weather:
         if cat == 2:
             return cat, "Heavy rain %s %s" % (word, span)
         return cat, ("Fog early, " if first < 9 and first != last else "Fog ") + span
-
-    def warning(self, lat, lon, tz, now, start, end, fahrenheit):
-        hit = self.hazard(lat, lon, tz, now.date(), start, end, fahrenheit)
-        return hit[1] if hit else None
 
     def hazard(self, lat, lon, tz, day, start, end, fahrenheit):
         """(severity, text) for driving-relevant weather on `day` (today or tomorrow) between start and end."""
